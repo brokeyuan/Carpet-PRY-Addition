@@ -91,47 +91,62 @@ class HeadDataTest {
         assertFalse(lore.lines().isEmpty());
     }
 
-    @Test void memorialArchiveSurvivesExternalRename() {
-        HeadData data = HeadData.memorial("纪念名称", "周年活动", "2026-11-07", "张三", "说明文字");
-        data.applySkin(new HeadSkin(UUID.randomUUID(), "Notch", "texture-value", "sig"));
-        ItemStack stack = HeadItems.memorial(data);
+    @Test void skinnedUniversalHeadCarriesInitialProfileAndMarker() {
+        UUID id = UUID.randomUUID();
+        HeadSkin skin = new HeadSkin(id, "Notch", "texture-value", "sig");
+        ItemStack stack = HeadItems.universal(1, skin);
 
-        assertTrue(HeadItems.isMemorial(stack));
-        assertEquals("纪念名称", stack.get(DataComponents.CUSTOM_NAME).getString());
-        assertNotNull(stack.get(DataComponents.PROFILE), "创建时即写入纹理快照");
-
-        // 玩家把外部名称改成别的或清空，正式档案与纹理快照不受影响。
-        stack.set(DataComponents.CUSTOM_NAME, Component.literal("我的宝贝"));
-        HeadData renamed = HeadData.read(stack);
-        assertEquals("纪念名称", renamed.formalName());
-        stack.remove(DataComponents.CUSTOM_NAME);
-        HeadData cleared = HeadData.read(stack);
-        assertEquals("纪念名称", cleared.formalName());
-        assertEquals("周年活动", cleared.eventName());
-        assertEquals("2026-11-07", cleared.eventDate());
-        assertEquals("张三", cleared.recipient());
-        assertEquals("说明文字", cleared.note());
-        assertEquals("Notch", cleared.sourceName());
-        assertEquals("texture-value", cleared.skin().value());
-        assertEquals("sig", cleared.skin().signature());
-
-        HeadItems.applyLore(stack, cleared);
-        // 单测环境没有 Carpet 翻译表，Lore 行显示翻译键；这里核对档案派生的行数完整。
-        assertEquals(6, stack.get(DataComponents.LORE).lines().size(),
-                "正式名称/活动/日期/颁发对象/说明/皮肤来源各一行");
-        assertTrue(HeadItems.isMemorial(stack));
+        assertTrue(HeadItems.isUniversal(stack));
+        assertNotNull(stack.get(DataComponents.PROFILE), "发放时就写入初始皮肤");
+        HeadData data = HeadData.read(stack);
+        assertEquals("Notch", data.sourceName());
+        assertEquals(id, data.sourceId());
+        assertTrue(data.hasTexture());
+        assertEquals("texture-value", data.skin().value());
+        assertNotNull(stack.get(DataComponents.LORE));
     }
 
-    @Test void skinChangeDoesNotRewriteMemorialFields() {
-        HeadData data = HeadData.memorial("正式", "活动", "2026-01-01", "对象", "备注");
-        data.applySkin(new HeadSkin(UUID.randomUUID(), "Notch", "v1", null));
-        data.applySkin(new HeadSkin(UUID.randomUUID(), "Herobrine", "v2", null));
-        assertEquals("正式", data.formalName());
-        assertEquals("活动", data.eventName());
-        assertEquals("2026-01-01", data.eventDate());
-        assertEquals("对象", data.recipient());
-        assertEquals("备注", data.note());
-        assertEquals("Herobrine", data.sourceName());
-        assertEquals("v2", data.skin().value());
+    @Test void blankUniversalHeadHasNoProfile() {
+        ItemStack stack = HeadItems.universal(1);
+        assertTrue(HeadItems.isUniversal(stack));
+        assertNull(stack.get(DataComponents.PROFILE), "空白回退不带皮肤，客户端显示默认头像");
+        assertFalse(HeadData.read(stack).hasTexture());
+    }
+
+    @Test void legacyMemorialArchiveIsStillReadable() {
+        // 旧纪念头颅不再创建，但已有物品的档案和 Lore 仍应可读，避免掉落时丢信息。
+        UUID id = UUID.randomUUID();
+        CompoundTag head = new CompoundTag();
+        head.putInt("v", 1);
+        head.putString("type", "memorial");
+        head.putString("source", "Notch");
+        head.putString("source_id", id.toString());
+        head.putString("texture", "texture-value");
+        head.putString("signature", "sig");
+        CompoundTag memorial = new CompoundTag();
+        memorial.putString("name", "纪念名称");
+        memorial.putString("event", "周年活动");
+        memorial.putString("date", "2026-11-07");
+        memorial.putString("recipient", "张三");
+        memorial.putString("note", "说明文字");
+        head.put("memorial", memorial);
+        CompoundTag root = new CompoundTag();
+        root.put("pry_head", head);
+
+        ItemStack stack = new ItemStack(Items.PLAYER_HEAD);
+        CustomData.set(DataComponents.CUSTOM_DATA, stack, root);
+
+        HeadData data = HeadData.read(stack);
+        assertNotNull(data);
+        assertEquals(HeadData.Kind.MEMORIAL, data.kind());
+        assertEquals("纪念名称", data.formalName());
+        assertEquals("周年活动", data.eventName());
+        assertEquals("2026-11-07", data.eventDate());
+        assertEquals("张三", data.recipient());
+        assertEquals("说明文字", data.note());
+        assertEquals("Notch", data.sourceName());
+
+        HeadItems.applyLore(stack, data);
+        assertEquals(6, stack.get(DataComponents.LORE).lines().size());
     }
 }

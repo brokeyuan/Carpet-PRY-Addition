@@ -88,8 +88,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
             "fakeGames",                      // /fg /fakegame
             "playerReplay",                   // /playereplay
             "fakePlayerScript",               // /playerscript
-            "universalHead",                  // /head universal
-            "memorialHead"                    // /head fixed
+            "universalHead"                   // /playerhead
     );
 
     @Override
@@ -250,8 +249,9 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
                 FakeGameManager.onRuleChanged();
             }
             if (changedRule.name().equals("universalHead")) {
-                // 关闭时作废未完成的铁砧换肤请求，已发放物品保持不变
+                // 关闭时作废未完成的发放与铁砧换肤请求，并恢复普通改名结果
                 HeadAnvilHandler.onRuleChanged();
+                HeadCommand.onRuleChanged();
             }
             MixinSanityCheck.onRuleChanged(changedRule.name());
             // SERVER 类规则改即持久化（server-rules.json，不随存档漂移）
@@ -287,6 +287,8 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         FakeGameSettings.onServerClosed();
         FakeGameResults.onServerClosed();
         ServerRuleOverrides.onServerClosed();
+        // 通用头颅：清理未完成的异步发放请求，不跨世界残留
+        HeadCommand.onServerClosed();
         // 分身注册表/显示 UUID/退出上下文/允许名单全部随本次服务端会话结束
         me.primaryuan.carpet.clones.CloneDisplayIds.clear();
         me.primaryuan.carpet.clones.CloneInstanceRegistry.clear();

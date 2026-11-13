@@ -11,7 +11,7 @@
   - [/tpp](#tpp---fake-player-pearl-teleport)
   - [/tppset](#tppset---station-management)
 - [/hat - Player Hat](#hat---player-hat)
-- [/head - Head Management](#head---head-management)
+- [/playerhead - Universal Head Distribution](#playerhead---universal-head-distribution)
 - [Fake Player Continuous Inventory Drop](#fake-player-continuous-inventory-drop)
 - [/player sendto - Fake Player Inventory Link](#player-sendto---fake-player-inventory-link)
 - [/player brain - Fake Player Brain](#player-brain---fake-player-brain)
@@ -238,44 +238,44 @@ With `playerHat` enabled, main-hand air use also swaps whole stacks when the off
 
 ---
 
-## /head - Head Management
+## /playerhead - Universal Head Distribution
 
-> **Rules**: `universalHead`, `memorialHead`
+> **Rule**: `universalHead`
 
 ### Syntax
 
 ```
-/head universal <target> [count]
-/head fixed <target> <skin source> <formal name> <event> <date> <recipient> [note]
+/playerhead <player> [count] [targets]
 ```
 
 ### Permission
 
-- `/head universal` requires `universalHead`; `/head fixed` requires `memorialHead`; both require an admin source (permission level 4)
-- Console passes at level 4; command blocks are refused rather than escalated for not being a player
-- With both rules disabled the whole `/head` tree is hidden; enabling only one shows only that subcommand
+- Visible and usable while `universalHead` is enabled and the source is an admin (permission level 4)
+- Console/RCON pass at level 4; command blocks are refused
+- The command is hidden while the rule is disabled
 
 ### Description
 
-`universal` gives universal heads to an online player, count 1-64 (default 1). A newly given head has no skin yet and its lore says "Skin source: not selected". Put it in an anvil, type a player name and take the result to fix that player's skin; rename again to switch. The result cannot be taken while a lookup is pending, and a failed, timed-out or texture-less lookup consumes no experience, leaves the head untouched and reports once.
+`<player>` is the initial skin source; with no `[targets]` that player receives the heads (and must be online). `[count]` defaults to 1 (range 1-64). `[targets]` accepts player selectors and may follow the source directly without a count; every matched player receives the given count.
 
-`fixed` creates a memorial head. Arguments are: target player, skin source player, formal name, event name, memorial date, recipient, and an optional note. Quote names that contain spaces; the trailing note takes the rest of the line. The formal name, event, date, recipient and note are stored in the item's custom data and shown in the lore. The external display name starts as the formal name and can later be renamed or cleared in an anvil without changing the archive or the skin. The skin is looked up at creation time and stored as a texture snapshot; unknown accounts, missing textures, timeouts and failures give no half-made item. The date must be typed explicitly as a real `YYYY-MM-DD` date; the server date is never substituted.
+Distribution tries the `<player>` skin, then the `Brokeyuan` skin, then a blank universal head; it only falls back when the previous level has no valid texture. The fallback changes only the initial appearance, never the receivers or count; all three results are universal heads with the PRY marker and can be renamed in an anvil to switch skins. If one receiver has no inventory space, that receiver gets nothing (no partial grant or dropped items) while the others still receive theirs.
 
-Both subcommands refuse the grant when the target has no inventory space and never split the give or drop items. Whether wearing a head changes your full skin is controlled by `playerHeadSkin`. Skins, external names and the archive survive placement, mining, trading and restarts with the item/block entity; normal creative pick-block gives a plain head, while Ctrl+pick carries the components.
-
-The target is the online player who receives the item; the "recipient" field of a memorial head is archive text, a different concept.
+Async grants re-check the rule, the initiator's current permission and the receivers' online state; an offline, de-opped or unverifiable initiator gets nothing. Whether wearing a head changes your full skin is still controlled by `playerHeadSkin`; head type and skin survive placement, mining, trading, storage and restarts with the item/block entity.
 
 ### Usage Examples
 
 ```bash
-# Give one universal head
-/head universal Steve
+# Give Steve one head, preferring Steve's skin
+/playerhead Steve
 
-# Give eight
-/head universal Steve 8
+# Give Steve three heads
+/playerhead Steve 3
 
-# Create a memorial head (quote names containing spaces)
-/head fixed Steve Notch "Server Anniversary" "Third Anniversary" 2026-11-07 "All Players" "Thanks for being here"
+# Give every online player three heads, preferring Steve's skin
+/playerhead Steve 3 @a
+
+# Skip the count and give every online player one head
+/playerhead Steve @a
 ```
 
 ---

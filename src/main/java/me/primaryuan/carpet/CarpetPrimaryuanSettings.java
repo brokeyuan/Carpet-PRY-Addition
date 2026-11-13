@@ -81,19 +81,12 @@ public class CarpetPrimaryuanSettings {
     )
     public static boolean playerHeadSkin = false;
 
-    // 通用头颅：管理员发放的玩家头颅，铁砧改名为皮肤来源玩家名后异步查询并固定该皮肤；
-    // 可反复改名切换，不依赖 playerHat/playerHeadSkin，佩戴后是否全身换肤仍由 playerHeadSkin 决定
+    // 通用头颅：管理员用 /playerhead 发放，优先使用指定玩家皮肤，取不到时回退
+    // Brokeyuan 皮肤或空白头颅；铁砧改名可再次换肤，佩戴换肤仍由 playerHeadSkin 决定
     @Rule(
             categories = {PRIMARYUAN, SURVIVAL, FEATURE, COMMAND}
     )
     public static boolean universalHead = false;
-
-    // 纪念头颅：管理员创建、皮肤固定并携带完整纪念档案的收藏头颅；
-    // 外部名称可随意修改，正式名称、活动、日期、颁发对象与说明保存在物品自定义数据中
-    @Rule(
-            categories = {PRIMARYUAN, SURVIVAL, FEATURE, COMMAND}
-    )
-    public static boolean memorialHead = false;
 
     @Rule(
             categories = {PRIMARYUAN, SURVIVAL, FEATURE}

@@ -61,11 +61,8 @@ public final class HeadAnvilHandler {
 
         boolean valid() {
             return !server.isStopped()
-                    && !player.isRemoved()
-                    && player.isAlive()
-                    && !player.isChangingDimension()
                     && server.getPlayerList().getPlayer(playerId) == player
-                    && player.containerMenu == menu
+                    && menuStillOpen(player, menu)
                     && ItemStack.matches(input, menu.getSlot(0).getItem());
         }
     }
@@ -85,17 +82,49 @@ public final class HeadAnvilHandler {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> clear());
     }
 
-    /** 停服/关规则：作废全部未完成请求，不改动已发放物品。 */
+    /** 停服：作废全部会话与共享查询状态，不改动已发放物品。 */
     public static void clear() {
         SESSIONS.clear();
         HeadSkinResolver.clear();
     }
 
+    /**
+     * 关闭 universalHead：先作废铁砧会话（不触碰纪念头颅的共享查询），
+     * 再把仍打开的服务端铁砧重算为原版普通改名结果并同步费用。
+     */
     public static void onRuleChanged() {
-        if (!CarpetPrimaryuanSettings.universalHead) {
-            SESSIONS.clear();
-            HeadSkinResolver.clear();
+        if (CarpetPrimaryuanSettings.universalHead || SESSIONS.isEmpty()) return;
+        List<Session> sessions = new ArrayList<>(SESSIONS.values());
+        SESSIONS.clear();
+        for (Session session : sessions) {
+            restoreMenuIfOpen(session.menu, session.player);
         }
+    }
+
+    /**
+     * 恢复一个仍打开的菜单：不带会话重算原版结果（普通改名、原皮肤、原版费用）。
+     *
+     * @return 菜单仍有效并已刷新
+     */
+    static boolean restoreMenuIfOpen(AnvilMenu menu, ServerPlayer player) {
+        if (!menuStillOpen(player, menu)) return false;
+        try {
+            menu.createResult();
+        } catch (RuntimeException problem) {
+            LOGGER.error("[pry] 通用头颅关闭后恢复铁砧结果失败", problem);
+            return false;
+        }
+        menu.broadcastChanges();
+        return true;
+    }
+
+    /** 菜单仍属于该玩家且玩家未死亡、未移除、未换维度；回调执行前必须复核。 */
+    static boolean menuStillOpen(ServerPlayer player, AnvilMenu menu) {
+        return player != null && menu != null
+                && !player.isRemoved()
+                && player.isAlive()
+                && !player.isChangingDimension()
+                && player.containerMenu == menu;
     }
 
     /** 铁砧改名成功时建立防抖会话；未改名、空名称或非通用头颅不查询。 */
@@ -167,6 +196,7 @@ public final class HeadAnvilHandler {
 
     /** 未就绪时拒绝一切领取路径（普通点击、Shift 点击、数字键、丢弃）。 */
     public static boolean blocksPickup(AnvilMenu menu) {
+        if (!CarpetPrimaryuanSettings.universalHead) return false;
         Session session = SESSIONS.get(menu);
         return session != null && session.core.blocksPickup();
     }
@@ -206,11 +236,16 @@ public final class HeadAnvilHandler {
         String name = session.core.name();
         HeadSkinResolver.resolve(session.server, name,
                 skin -> {
+                    if (!CarpetPrimaryuanSettings.universalHead) return;
                     if (SESSIONS.get(session.menu) != session) return;
+                    // 回调可能早于下一次 Tick 清理：菜单已关闭/换输入/玩家失效时不得刷新。
+                    if (!session.valid()) return;
                     if (session.core.complete(revision, skin)) refresh(session.menu);
                 },
                 problem -> {
+                    if (!CarpetPrimaryuanSettings.universalHead) return;
                     if (SESSIONS.get(session.menu) != session) return;
+                    if (!session.valid()) return;
                     if (session.core.fail(revision)) notifyFailure(session, problem);
                 });
     }

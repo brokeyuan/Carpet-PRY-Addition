@@ -17,19 +17,18 @@ public final class HeadItems {
     private HeadItems() {}
 
     public static ItemStack universal(int count) {
-        ItemStack stack = new ItemStack(Items.PLAYER_HEAD, count);
-        HeadData data = HeadData.universal();
-        data.write(stack);
-        applyLore(stack, data);
-        return stack;
+        return universal(count, null);
     }
 
-    /** 纪念头颅：固定皮肤快照，外部名称初始为正式名称，档案完整写入自定义数据。 */
-    public static ItemStack memorial(HeadData data) {
-        ItemStack stack = new ItemStack(Items.PLAYER_HEAD);
+    /** 带初始皮肤的通用头颅；皮肤快照同时写入档案，铁砧仍可继续换肤。 */
+    public static ItemStack universal(int count, HeadSkin skin) {
+        ItemStack stack = new ItemStack(Items.PLAYER_HEAD, count);
+        HeadData data = HeadData.universal();
+        if (skin != null && skin.hasTexture()) {
+            data.applySkin(skin);
+            applySkin(stack, skin);
+        }
         data.write(stack);
-        applySkin(stack, data.skin());
-        stack.set(DataComponents.CUSTOM_NAME, Component.literal(data.formalName()));
         applyLore(stack, data);
         return stack;
     }
@@ -64,11 +63,6 @@ public final class HeadItems {
     public static boolean isUniversal(ItemStack stack) {
         HeadData data = HeadData.read(stack);
         return data != null && data.kind() == HeadData.Kind.UNIVERSAL;
-    }
-
-    public static boolean isMemorial(ItemStack stack) {
-        HeadData data = HeadData.read(stack);
-        return data != null && data.kind() == HeadData.Kind.MEMORIAL;
     }
 
     private static Component line(Component text) {

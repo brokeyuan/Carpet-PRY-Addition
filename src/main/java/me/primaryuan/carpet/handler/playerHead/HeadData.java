@@ -15,6 +15,7 @@ public final class HeadData {
 
     public enum Kind {
         UNIVERSAL("universal"),
+        /** 旧纪念头颅只读兼容：不再创建，但保留已有物品的档案与 Lore。 */
         MEMORIAL("memorial");
 
         private final String id;
@@ -67,17 +68,6 @@ public final class HeadData {
 
     public static HeadData universal() {
         return new HeadData(Kind.UNIVERSAL);
-    }
-
-    public static HeadData memorial(String formalName, String eventName, String eventDate,
-                                    String recipient, String note) {
-        HeadData data = new HeadData(Kind.MEMORIAL);
-        data.formalName = formalName;
-        data.eventName = eventName;
-        data.eventDate = eventDate;
-        data.recipient = recipient;
-        data.note = note == null ? "" : note;
-        return data;
     }
 
     public Kind kind() {
