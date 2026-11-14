@@ -1,6 +1,8 @@
 package me.primaryuan.carpet.handler.fakegames.games;
 
+import me.primaryuan.carpet.handler.fakegames.FakeGameBoundary;
 import me.primaryuan.carpet.handler.fakegames.GameSession;
+import me.primaryuan.carpet.handler.fakegames.MemberState;
 import me.primaryuan.carpet.handler.fakegames.SessionPhase;
 import me.primaryuan.carpet.i18n.ServerI18n;
 import net.minecraft.core.BlockPos;
@@ -12,9 +14,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 岩浆上涨：液面从场地下方可控起始高度上涨，接触即虚拟淘汰。
@@ -23,10 +28,12 @@ import java.util.Set;
  * <ul>
  * <li>particles/flood：只向参与者发送液面粒子（局部弧段 + 玩家附近网格），不广播给局外玩家；</li>
  * <li>blocks：只向参与者发送假岩浆方块包，不调用 setBlock，不产生真实流动/燃烧/伤害；</li>
- * <li>清理时按当时真实世界方块状态回发，绝不覆盖正常建造变化。</li>
+ * <li>假方块按玩家与当前维度分别记账，只恢复实际发过的坐标；清理时按当时真实世界方块
+ * 状态回发，绝不覆盖正常建造变化。</li>
  * </ul>
  *
- * <p>节奏：基础匀速；持续无人被本玩法淘汰则逐步加速；有人被淘汰后恢复基础速度。</p>
+ * <p>节奏：基础匀速；持续无人被本玩法淘汰则逐步加速；有人被淘汰后恢复基础速度并
+ * 重新计满一个完整上涨间隔。</p>
  */
 public final class RisingLavaGame implements me.primaryuan.carpet.handler.fakegames.GameLogic {
 
@@ -47,7 +54,33 @@ public final class RisingLavaGame implements me.primaryuan.carpet.handler.fakega
     private int particleCounter;
     private int fullRingCounter;
     private int hudCooldown;
-    private final Set<BlockPos> fakeBlocks = new LinkedHashSet<>();
+    /** 每名玩家实际收到的假方块；按玩家+当前维度记账，避免全局坐标回发给无关玩家。 */
+    private final Map<UUID, Set<BlockPos>> fakeBlocks = new LinkedHashMap<>();
+    private final Map<UUID, Integer> blockSurfaceY = new LinkedHashMap<>();
+    private double previewSurfaceY = Double.NaN;
+
+    @Override
+    public void onPrepare(GameSession session) {
+        flood = "flood".equals(session.option("display"));
+        double min = Double.MAX_VALUE;
+        for (ServerPlayer player : session.activePlayers()) {
+            min = Math.min(min, player.getY());
+        }
+        int offset = Math.max(1, session.intOption("start_offset", 6));
+        double start = (min == Double.MAX_VALUE ? session.center.getY() : Math.floor(min)) - offset;
+        //#if MC >= 12103
+        previewSurfaceY = Math.max(session.level.getMinY() + 1, start);
+        //#else
+        //$$ previewSurfaceY = Math.max(session.level.getMinBuildHeight() + 1, start);
+        //#endif
+    }
+
+    @Override
+    public void renderPreview(GameSession session) {
+        if (!Double.isNaN(previewSurfaceY)) {
+            renderSurface(session, previewSurfaceY, 0.35);
+        }
+    }
 
     @Override
     public void onStart(GameSession session) {
@@ -62,7 +95,7 @@ public final class RisingLavaGame implements me.primaryuan.carpet.handler.fakega
         interval = baseInterval;
         riseCounter = 0;
         calmTicks = 0;
-        fakeBlocks.clear();
+        clearBlockState();
         double min = Double.MAX_VALUE;
         for (ServerPlayer player : session.activePlayers()) {
             min = Math.min(min, player.getY());
@@ -130,48 +163,66 @@ public final class RisingLavaGame implements me.primaryuan.carpet.handler.fakega
     private void resetSpeed(GameSession session) {
         interval = baseInterval;
         calmTicks = 0;
+        // 恢复基础速度后重新计满一个完整间隔，不能沿用已经累计的上涨计数提前上涨
+        riseCounter = 0;
         session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.lava.reset_speed"));
     }
 
     /** 局部液面：每名参与者附近 5x5 网格 + 朝向边界的一段弧，只发给本人。 */
     private void renderNearPlayers(GameSession session) {
-        double y = surfaceY + 0.15;
+        renderSurface(session, surfaceY, 0.15);
+    }
+
+    private void renderSurface(GameSession session, double y, double lift) {
+        double particleY = y + lift;
         ParticleOptions particle = flood ? ParticleTypes.FALLING_WATER : ParticleTypes.LARGE_SMOKE;
         ParticleOptions accent = flood ? ParticleTypes.BUBBLE : ParticleTypes.LAVA;
         for (ServerPlayer player : session.activePlayers()) {
+            if (player.level() != session.level) {
+                continue;
+            }
             int bx = player.getBlockX();
             int bz = player.getBlockZ();
             for (int dx = -2; dx <= 2; dx++) {
                 for (int dz = -2; dz <= 2; dz++) {
                     if ((dx + dz) % 2 == 0) {
-                        send(player, particle, bx + dx + 0.5, y, bz + dz + 0.5,
+                        send(player, particle, bx + dx + 0.5, particleY, bz + dz + 0.5,
                                 1, 0.05, 0.02, 0.05, 0.0);
                     }
                 }
             }
-            double direction = Math.atan2(player.getZ() - (session.center.getZ() + 0.5),
-                    player.getX() - (session.center.getX() + 0.5));
-            double halfArc = Math.min(Math.PI, 14.0 / Math.max(8.0, session.radius));
-            double step = 2.0 / Math.max(8.0, session.radius);
+            if (!session.area.finite()) {
+                continue;
+            }
+            double direction = Math.atan2(player.getZ() - session.area.centerZ(),
+                    player.getX() - session.area.centerX());
+            double halfArc = Math.min(Math.PI, 14.0 / Math.max(8.0, session.area.radius()));
+            double step = 2.0 / Math.max(8.0, session.area.radius());
             for (double angle = direction - halfArc; angle <= direction + halfArc; angle += step) {
-                double x = session.center.getX() + 0.5 + session.radius * Math.cos(angle);
-                double z = session.center.getZ() + 0.5 + session.radius * Math.sin(angle);
-                send(player, accent, x, y, z, 1, 0.1, 0.05, 0.1, 0.0);
+                double x = session.area.centerX() + session.area.radius() * Math.cos(angle);
+                double z = session.area.centerZ() + session.area.radius() * Math.sin(angle);
+                send(player, accent, x, particleY, z, 1, 0.1, 0.05, 0.1, 0.0);
             }
         }
     }
 
     /** 整圈液面（低频、受预算限制）：只发给参与者，每 2 格一个粒子。 */
     private void renderRing(GameSession session) {
-        int points = Math.max(16, (int) (2 * Math.PI * session.radius / 2.0));
+        if (!session.area.finite()) {
+            return;
+        }
+        int points = Math.max(16, (int) (2 * Math.PI * session.area.radius() / 2.0));
         ParticleOptions particle = flood ? ParticleTypes.FALLING_WATER : ParticleTypes.LARGE_SMOKE;
         for (ServerPlayer player : session.activePlayers()) {
+            if (player.level() != session.level) {
+                continue;
+            }
             for (int i = 0; i < points; i++) {
                 double angle = 2 * Math.PI * i / points;
                 send(player, particle,
-                        session.center.getX() + 0.5 + session.radius * Math.cos(angle),
+                        session.area.centerX() + session.area.radius() * Math.cos(angle),
                         surfaceY + 0.15,
-                        session.center.getZ() + 0.5 + session.radius * Math.sin(angle),
+                        session.area.centerZ() + session.area.radius() * Math.sin(angle),
                         1, 0.05, 0.02, 0.05, 0.0);
             }
         }
@@ -181,25 +232,34 @@ public final class RisingLavaGame implements me.primaryuan.carpet.handler.fakega
     private void renderFakeBlocks(GameSession session) {
         int y = (int) Math.floor(surfaceY);
         BlockState lava = (flood ? Blocks.WATER : Blocks.LAVA).defaultBlockState();
+        Set<UUID> online = new LinkedHashSet<>();
         for (ServerPlayer player : session.activePlayers()) {
+            if (player.level() != session.level) {
+                continue;
+            }
+            online.add(player.getUUID());
+            Integer previousY = blockSurfaceY.get(player.getUUID());
+            if (previousY != null && previousY != y) {
+                restoreFor(session, player);
+            }
+            Set<BlockPos> sent = fakeBlocks.computeIfAbsent(player.getUUID(),
+                    ignored -> new LinkedHashSet<>());
             int bx = player.getBlockX();
             int bz = player.getBlockZ();
-            int sent = 0;
-            for (int radius = 1; radius <= 6 && sent < MAX_BLOCKS_PER_PLAYER; radius++) {
-                for (int dx = -radius; dx <= radius && sent < MAX_BLOCKS_PER_PLAYER; dx++) {
-                    for (int dz = -radius; dz <= radius && sent < MAX_BLOCKS_PER_PLAYER; dz++) {
+            int count = sent.size();
+            for (int radius = 1; radius <= 6 && count < MAX_BLOCKS_PER_PLAYER; radius++) {
+                for (int dx = -radius; dx <= radius && count < MAX_BLOCKS_PER_PLAYER; dx++) {
+                    for (int dz = -radius; dz <= radius && count < MAX_BLOCKS_PER_PLAYER; dz++) {
                         if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) {
                             continue;
                         }
                         int x = bx + dx;
                         int z = bz + dz;
-                        double ox = x + 0.5 - (session.center.getX() + 0.5);
-                        double oz = z + 0.5 - (session.center.getZ() + 0.5);
-                        if (ox * ox + oz * oz > (double) session.radius * session.radius) {
+                        if (!withinArea(session, x, z)) {
                             continue;
                         }
                         BlockPos pos = new BlockPos(x, y, z);
-                        if (!session.level.hasChunkAt(pos)) {
+                        if (sent.contains(pos) || !session.level.hasChunkAt(pos)) {
                             continue;
                         }
                         BlockState real = session.level.getBlockState(pos);
@@ -207,30 +267,77 @@ public final class RisingLavaGame implements me.primaryuan.carpet.handler.fakega
                             continue;
                         }
                         player.connection.send(new ClientboundBlockUpdatePacket(pos, lava));
-                        fakeBlocks.add(pos);
-                        sent++;
+                        sent.add(pos);
+                        count++;
                     }
                 }
+            }
+            blockSurfaceY.put(player.getUUID(), y);
+        }
+        // 已不在有效成员中的玩家立即恢复并清理，避免下 tick 继续持有旧块
+        for (UUID id : new ArrayList<>(fakeBlocks.keySet())) {
+            if (online.contains(id)) {
+                continue;
+            }
+            ServerPlayer player = session.player(id);
+            if (player != null) {
+                restoreFor(session, player);
+            } else {
+                fakeBlocks.remove(id);
+                blockSurfaceY.remove(id);
             }
         }
     }
 
-    /** 把指定玩家看到的假方块恢复为当时真实状态。 */
+    private boolean withinArea(GameSession session, int x, int z) {
+        if (!session.area.finite()) {
+            return true;
+        }
+        // 只看水平范围：液面起始高度可能低于预设 minY，不能用三维包含判定过滤假方块
+        if (session.area.shape() == me.primaryuan.carpet.handler.fakegames.GameArea.Shape.RECT) {
+            return x >= session.area.minX() && x <= session.area.maxX()
+                    && z >= session.area.minZ() && z <= session.area.maxZ();
+        }
+        double dx = x + 0.5 - session.area.centerX();
+        double dz = z + 0.5 - session.area.centerZ();
+        return dx * dx + dz * dz <= session.area.radius() * session.area.radius();
+    }
+
+    /** 把指定玩家看到的假方块恢复为当时真实状态，并只清掉该玩家的记账。 */
     private void restoreFor(GameSession session, ServerPlayer player) {
-        for (BlockPos pos : fakeBlocks) {
+        Set<BlockPos> sent = fakeBlocks.remove(player.getUUID());
+        blockSurfaceY.remove(player.getUUID());
+        if (sent == null || player.connection == null || player.hasDisconnected()) {
+            return;
+        }
+        for (BlockPos pos : sent) {
+            if (!session.level.hasChunkAt(pos)) {
+                continue;
+            }
             player.connection.send(new ClientboundBlockUpdatePacket(pos,
                     session.level.getBlockState(pos)));
         }
     }
 
     private void restoreAll(GameSession session) {
-        for (ServerPlayer player : session.players(me.primaryuan.carpet.handler.fakegames.MemberState.ACTIVE)) {
-            restoreFor(session, player);
+        for (UUID id : new ArrayList<>(fakeBlocks.keySet())) {
+            ServerPlayer player = session.player(id);
+            if (player != null) {
+                restoreFor(session, player);
+            }
         }
-        for (ServerPlayer player : session.players(me.primaryuan.carpet.handler.fakegames.MemberState.ELIMINATED)) {
-            restoreFor(session, player);
+        // 离线成员只清记账（transient 客户端状态在重连后自然消失）
+        for (MemberState state : List.of(MemberState.ACTIVE, MemberState.ELIMINATED)) {
+            for (ServerPlayer player : session.players(state)) {
+                restoreFor(session, player);
+            }
         }
+        clearBlockState();
+    }
+
+    private void clearBlockState() {
         fakeBlocks.clear();
+        blockSurfaceY.clear();
     }
 
     @Override
@@ -239,6 +346,9 @@ public final class RisingLavaGame implements me.primaryuan.carpet.handler.fakega
         // 先恢复该玩家客户端上的假方块；其它玩家仍需要看到液面，不整体清理
         if (player != null) {
             restoreFor(session, player);
+        } else {
+            fakeBlocks.remove(playerId);
+            blockSurfaceY.remove(playerId);
         }
         if (eliminated) {
             resetSpeed(session);
@@ -253,10 +363,6 @@ public final class RisingLavaGame implements me.primaryuan.carpet.handler.fakega
     private void send(ServerPlayer player, ParticleOptions particle,
                       double x, double y, double z, int count,
                       double dx, double dy, double dz, double speed) {
-        //#if MC >= 12104
-        ((net.minecraft.server.level.ServerLevel) player.level()).sendParticles(player, particle, true, true, x, y, z, count, dx, dy, dz, speed);
-        //#else
-        //$$ ((net.minecraft.server.level.ServerLevel) player.level()).sendParticles(player, particle, true, x, y, z, count, dx, dy, dz, speed);
-        //#endif
+        FakeGameBoundary.sendTo(player, particle, x, y, z, count, dx, dy, dz, speed);
     }
 }

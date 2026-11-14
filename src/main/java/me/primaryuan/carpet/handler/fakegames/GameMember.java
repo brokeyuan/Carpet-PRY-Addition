@@ -14,6 +14,8 @@ public final class GameMember {
     public Component eliminationReason;
     /** 兼容旧状态页与测试的翻译键；新代码同时写入 eliminationReason */
     public String eliminationKey;
+    /** 最后一次在线时的显示名快照；离线结算与排行榜读取，避免写入 UUID 片段 */
+    public String name;
 
     public GameMember(UUID id) {
         this.id = id;

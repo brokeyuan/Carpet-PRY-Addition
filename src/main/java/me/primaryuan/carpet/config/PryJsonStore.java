@@ -46,6 +46,9 @@ public abstract class PryJsonStore {
     private final String legacyFileName;
     private MinecraftServer server;
     private boolean readOnly;
+    /** 本次加载是否失败（坏文件/丢失 data）；失败后首次保存先备份原文件再覆盖 */
+    private boolean loadFailed;
+    private boolean corruptBackedUp;
 
     /**
      * @param tag            日志前缀（如 "TPP"）
@@ -90,7 +93,9 @@ public abstract class PryJsonStore {
     public final synchronized void attach(MinecraftServer server) {
         this.server = server;
         this.readOnly = false;
-        Path file = resolvePath();
+        this.loadFailed = false;
+        this.corruptBackedUp = false;
+        Path file = filePath();
         Path legacy = legacyPath();
         if (Files.notExists(file)) {
             if (legacy != null && Files.exists(legacy)) {
@@ -108,23 +113,42 @@ public abstract class PryJsonStore {
         clearData();
         server = null;
         readOnly = false;
+        loadFailed = false;
+        corruptBackedUp = false;
     }
 
-    /** 持久化当前内存态（信封 + 原子写）；只读（版本超前）时拒绝写盘 */
-    public final synchronized void save() {
-        Path file = resolvePath();
+    /** 持久化当前内存态（信封 + 原子写）；返回是否真正写入成功。 */
+    public final synchronized boolean save() {
+        Path file = filePath();
         if (file == null) {
             LOGGER.error("[{}] Save skipped: not attached to a server", tag);
-            return;
+            return false;
         }
         if (readOnly) {
             LOGGER.error("[{}] Save skipped: file schema is newer than mod version", tag);
-            return;
+            return false;
+        }
+        // 坏文件保护：加载失败后的保存先把原文件另存 .bak；只有备份成功才记录已备份，
+        // 失败时下次保存会重试，绝不因一次失败就跳过保护覆盖原文件
+        if (loadFailed && !corruptBackedUp) {
+            if (!backupOriginalFile("corrupt")) {
+                LOGGER.error("[{}] Save aborted: corrupt file backup failed", tag);
+                return false;
+            }
+            corruptBackedUp = true;
         }
         JsonObject root = new JsonObject();
         root.addProperty("version", version);
         root.add("data", collectData());
-        writeFile(file, root);
+        return writeFile(file, root);
+    }
+
+    public final synchronized boolean isReadOnly() {
+        return readOnly;
+    }
+
+    public final synchronized boolean lastLoadFailed() {
+        return loadFailed;
     }
 
     protected final MinecraftServer server() {
@@ -133,7 +157,8 @@ public abstract class PryJsonStore {
 
     private void loadRoot(JsonObject root) {
         if (root == null) {
-            // 读取失败：内存用默认态，磁盘原样保留
+            // 读取失败：内存用默认态，磁盘原样保留；下次保存前先备份
+            loadFailed = true;
             clearData();
             return;
         }
@@ -153,6 +178,7 @@ public abstract class PryJsonStore {
                 if (data == null) {
                     LOGGER.error("[{}] Config missing 'data' object, using defaults; "
                             + "file will be rewritten on next save", tag);
+                    loadFailed = true;
                     clearData();
                     return;
                 }
@@ -165,6 +191,7 @@ public abstract class PryJsonStore {
                 if (data == null) {
                     LOGGER.error("[{}] Unversioned config not recognized, using defaults; "
                             + "file will be rewritten on next save", tag);
+                    loadFailed = true;
                     clearData();
                     return;
                 }
@@ -176,6 +203,7 @@ public abstract class PryJsonStore {
             applyData(data);
         } catch (Exception e) {
             LOGGER.error("[{}] Failed to load config (memory state reset to defaults)", tag, e);
+            loadFailed = true;
             clearData();
         }
     }
@@ -201,7 +229,7 @@ public abstract class PryJsonStore {
                 v++;
             }
             applyData(data);
-            Path file = resolvePath();
+            Path file = filePath();
             if (file == null) {
                 return;
             }
@@ -236,10 +264,12 @@ public abstract class PryJsonStore {
     }
 
     /** 原子写：先写临时文件再原子替换，避免写一半崩溃/断电留下损坏的 JSON（统一 UTF-8） */
-    private void writeFile(Path file, JsonObject root) {
+    private boolean writeFile(Path file, JsonObject root) {
         if (!writeFileAtomic(file, root)) {
             LOGGER.error("[{}] Failed to save {}", tag, file);
+            return false;
         }
+        return true;
     }
 
     /**

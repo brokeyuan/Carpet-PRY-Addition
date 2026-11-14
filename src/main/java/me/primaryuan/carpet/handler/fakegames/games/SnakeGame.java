@@ -1,11 +1,11 @@
 package me.primaryuan.carpet.handler.fakegames.games;
 
+import me.primaryuan.carpet.handler.fakegames.FakeGameEffects;
 import me.primaryuan.carpet.handler.fakegames.GameMember;
 import me.primaryuan.carpet.handler.fakegames.GameSession;
+import me.primaryuan.carpet.handler.fakegames.MemberState;
 import me.primaryuan.carpet.handler.fakegames.SessionPhase;
 import me.primaryuan.carpet.i18n.ServerI18n;
-import me.primaryuan.carpet.handler.fakegames.GameMember;
-import me.primaryuan.carpet.handler.fakegames.MemberState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.state.BlockState;
@@ -14,8 +14,8 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +28,10 @@ import java.util.UUID;
  *
  * <p>表现使用纯数据包幻影玩家（不进 PlayerList、不创建实体/物品），只发送给本局
  * 在线成员；所有幻影与历史路径都有上限，并在退出、淘汰、取消、结束、掉线时清理。</p>
+ *
+ * <p>每 tick 先统一采样全部存活玩家，再批量判定静止、食物与碰撞；同刻多人接触
+ * 同一食物只产生一个归属，同刻碰撞按完整批次结算，已淘汰玩家不会继续吃食物或
+ * 被判定获胜。</p>
  */
 public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.GameLogic {
 
@@ -37,7 +41,8 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
     private static final double FOOD_PICKUP = 1.6;
     private static final double TAIL_COLLISION = 0.9;
     private static final int STILL_LIMIT_TICKS = 60;
-    private static final int MAX_VISUALS = 96;
+    /** 逻辑上限：8 人 × 30 节尾巴 + 16 份食物，幻影预算与逻辑数量一致 */
+    private static final int MAX_VISUALS = 8 * 30 + 16;
 
     private static final class Food {
         final Vec3 pos;
@@ -61,14 +66,15 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
     private static final class SnakePlayer {
         final Deque<Vec3> history = new ArrayDeque<>();
         final Deque<TailNode> tail = new ArrayDeque<>();
-        int stillTicks;
         int grace;
     }
 
     private final List<Food> foods = new ArrayList<>();
     private final Map<UUID, SnakePlayer> snakes = new LinkedHashMap<>();
+    private final StillnessTracker stillness = new StillnessTracker(0.02, STILL_LIMIT_TICKS, 0.10);
     private int maxLength = 20;
     private int foodTarget = 12;
+    private int tailDelay = TAIL_DELAY_TICKS;
     private int visualCount;
     private int timeLeft;
     private int hudCooldown;
@@ -77,6 +83,8 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
     public void onStart(GameSession session) {
         maxLength = Math.max(5, session.intOption("max_length", 20));
         foodTarget = Math.max(4, session.intOption("food_count", 12));
+        // 快速模式让尾巴更紧凑，尾巴仍沿真实路径前进
+        tailDelay = "fast".equals(session.option("speed")) ? 3 : TAIL_DELAY_TICKS;
         timeLeft = 20 * 300;
         clearAll();
         for (ServerPlayer player : session.activePlayers()) {
@@ -99,7 +107,10 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
             timeUp(session);
             return;
         }
-        for (ServerPlayer player : session.activePlayers()) {
+        // 1. 统一采样：历史路径、尾巴与静止判定都基于本 tick 的完整快照
+        List<ServerPlayer> active = session.activePlayers();
+        List<ServerPlayer> still = new ArrayList<>();
+        for (ServerPlayer player : active) {
             SnakePlayer snake = snakes.get(player.getUUID());
             if (snake == null) {
                 continue;
@@ -111,16 +122,76 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
             while (snake.history.size() > HISTORY_LIMIT) {
                 snake.history.removeLast();
             }
-            updateStillness(session, player, snake);
+            boolean eligible = player.onGround() && !player.isPassenger()
+                    && !player.isInWater() && !player.isInLava();
+            if (stillness.update(player.getUUID(), player.position(), eligible)) {
+                still.add(player);
+            }
+        }
+        if (!still.isEmpty()) {
+            session.eliminateBatch(still, "carpetprimaryuan.fakegames.reason.snake_still");
             if (session.phase != SessionPhase.RUNNING) {
                 return;
             }
-            updateTail(session, player, snake);
-            checkFood(session, player, snake);
+            active = session.activePlayers();
+        }
+        // 2. 更新尾巴位置
+        for (ServerPlayer player : active) {
+            SnakePlayer snake = snakes.get(player.getUUID());
+            if (snake != null) {
+                updateTail(snake);
+            }
+        }
+        // 3. 同一食物只归属一名玩家：距离最近优先，等距按 UUID 稳定排序
+        Map<Food, ServerPlayer> claims = new LinkedHashMap<>();
+        for (Food food : foods) {
+            ServerPlayer winner = null;
+            double best = Double.MAX_VALUE;
+            for (ServerPlayer player : active) {
+                double distance = player.position().distanceToSqr(food.pos);
+                if (distance > FOOD_PICKUP * FOOD_PICKUP) {
+                    continue;
+                }
+                if (distance < best - 1.0E-9 || (Math.abs(distance - best) <= 1.0E-9
+                        && winner != null && player.getUUID().toString()
+                        .compareTo(winner.getUUID().toString()) < 0)) {
+                    best = distance;
+                    winner = player;
+                }
+            }
+            if (winner != null) {
+                claims.put(food, winner);
+            }
+        }
+        for (Map.Entry<Food, ServerPlayer> claim : claims.entrySet()) {
             if (session.phase != SessionPhase.RUNNING) {
                 return;
             }
-            checkTailCollision(session, player, snake);
+            Food food = claim.getKey();
+            ServerPlayer player = claim.getValue();
+            SnakePlayer snake = snakes.get(player.getUUID());
+            if (snake == null || !foods.remove(food)) {
+                continue;
+            }
+            despawnVisual(food.visual);
+            addTailNode(session, snake, food.pos);
+            spawnFood(session);
+            session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.snake.eat",
+                    player.getName().getString(), snake.tail.size(), maxLength));
+        }
+        // 4. 完整批次碰撞：先收集全部违规者，再统一淘汰
+        List<ServerPlayer> collided = new ArrayList<>();
+        for (ServerPlayer player : active) {
+            SnakePlayer snake = snakes.get(player.getUUID());
+            if (snake == null || snake.grace > 0) {
+                continue;
+            }
+            if (tailCollisionReason(player, snake)) {
+                collided.add(player);
+            }
+        }
+        if (!collided.isEmpty()) {
+            session.eliminateBatch(collided, "carpetprimaryuan.fakegames.reason.snake_tail");
             if (session.phase != SessionPhase.RUNNING) {
                 return;
             }
@@ -165,29 +236,12 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
         return result;
     }
 
-    private void updateStillness(GameSession session, ServerPlayer player, SnakePlayer snake) {
-        boolean eligible = player.onGround() && !player.isPassenger()
-                && !player.isInWater() && !player.isInLava();
-        if (!eligible) {
-            snake.stillTicks = 0;
-            return;
-        }
-        if (player.getDeltaMovement().horizontalDistanceSqr() < 0.0025) {
-            snake.stillTicks++;
-        } else {
-            snake.stillTicks = 0;
-        }
-        if (snake.stillTicks > STILL_LIMIT_TICKS) {
-            session.eliminate(player, "carpetprimaryuan.fakegames.reason.snake_still");
-        }
-    }
-
     /** 尾巴节点取历史路径中按固定延迟的点，沿玩家真实路线前进。 */
-    private void updateTail(GameSession session, ServerPlayer player, SnakePlayer snake) {
+    private void updateTail(SnakePlayer snake) {
         List<Vec3> path = new ArrayList<>(snake.history);
         int index = 0;
         for (TailNode node : snake.tail) {
-            int wanted = Math.min(path.size() - 1, (index + 1) * TAIL_DELAY_TICKS);
+            int wanted = Math.min(path.size() - 1, (index + 1) * tailDelay);
             if (wanted >= 0 && wanted < path.size()) {
                 node.pos = path.get(wanted);
             }
@@ -195,22 +249,7 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
         }
     }
 
-    private void checkFood(GameSession session, ServerPlayer player, SnakePlayer snake) {
-        for (int i = foods.size() - 1; i >= 0; i--) {
-            Food food = foods.get(i);
-            if (player.position().distanceToSqr(food.pos) <= FOOD_PICKUP * FOOD_PICKUP) {
-                foods.remove(i);
-                despawnVisual(food.visual);
-                addTailNode(session, player, snake, food.pos);
-                spawnFood(session);
-                session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.snake.eat",
-                        player.getName().getString(), snake.tail.size(), maxLength));
-                return;
-            }
-        }
-    }
-
-    private void addTailNode(GameSession session, ServerPlayer player, SnakePlayer snake, Vec3 pos) {
+    private void addTailNode(GameSession session, SnakePlayer snake, Vec3 pos) {
         if (snake.tail.size() >= maxLength) {
             return;
         }
@@ -219,10 +258,8 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
         snake.grace = COLLISION_GRACE;
     }
 
-    private void checkTailCollision(GameSession session, ServerPlayer player, SnakePlayer snake) {
-        if (snake.grace > 0) {
-            return;
-        }
+    /** 本 tick 是否撞到自己的尾巴或其他人的尾巴。 */
+    private boolean tailCollisionReason(ServerPlayer player, SnakePlayer snake) {
         // 跳过最近两节，避免刚收集/转弯时误判
         int skip = 2;
         for (TailNode node : snake.tail) {
@@ -230,8 +267,7 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
                 continue;
             }
             if (player.position().distanceToSqr(node.pos) <= TAIL_COLLISION * TAIL_COLLISION) {
-                session.eliminate(player, "carpetprimaryuan.fakegames.reason.snake_self");
-                return;
+                return true;
             }
         }
         for (Map.Entry<UUID, SnakePlayer> entry : snakes.entrySet()) {
@@ -244,11 +280,11 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
                     continue;
                 }
                 if (player.position().distanceToSqr(node.pos) <= TAIL_COLLISION * TAIL_COLLISION) {
-                    session.eliminate(player, "carpetprimaryuan.fakegames.reason.snake_other");
-                    return;
+                    return true;
                 }
             }
         }
+        return false;
     }
 
     private void spawnFood(GameSession session) {
@@ -311,7 +347,7 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
                 continue;
             }
             GameMember member = session.member(player.getUUID());
-            me.primaryuan.carpet.handler.fakegames.FakeGameEffects.actionbar(player,
+            FakeGameEffects.actionbar(player,
                     ServerI18n.tr("carpetprimaryuan.fakegames.snake.hud",
                             snake.tail.size(), maxLength, timeLeft / 20,
                             member == null ? 0 : member.score));
@@ -363,6 +399,12 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
         if (snake == null) {
             return;
         }
+        stillness.remove(playerId);
+        // 出局时冻结长度作为成绩，退出/淘汰后不再变化
+        GameMember member = session.member(playerId);
+        if (member != null) {
+            member.score = Math.max(member.score, snake.tail.size());
+        }
         // 尾巴停在原地，复用幻影直接转为无主目标，不产生/删除真实实体
         for (TailNode node : snake.tail) {
             if (foods.size() < foodTarget) {
@@ -374,16 +416,13 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
             }
         }
         snake.tail.clear();
-        if (session.phase == SessionPhase.RUNNING && snakes.size() <= 1
-                && session.activeCount() <= 1) {
-            UUID winner = null;
-            for (UUID id : snakes.keySet()) {
-                winner = id;
-            }
-            if (winner == null) {
+        if (session.phase == SessionPhase.RUNNING && session.activeCount() <= 1) {
+            // 只从仍有效的成员中选胜者，已淘汰/已退出成员不能获胜
+            List<ServerPlayer> left = session.activePlayers();
+            if (left.isEmpty()) {
                 session.finishDraw(ServerI18n.tr("carpetprimaryuan.fakegames.snake.draw"));
-            } else {
-                session.finish(winner);
+            } else if (left.size() == 1) {
+                session.finish(left.get(0).getUUID());
             }
         }
     }
@@ -406,6 +445,7 @@ public final class SnakeGame implements me.primaryuan.carpet.handler.fakegames.G
             snake.history.clear();
         }
         snakes.clear();
+        stillness.clear();
         visualCount = 0;
     }
 }

@@ -237,39 +237,95 @@ class GameSessionEliminationTest {
         Fixture fixture = new Fixture(GameType.HOT_POTATO, 3);
         RecordingLogic logic = new RecordingLogic();
         logic.handleAttacks = true;
+        logic.claimAttacks = true;
         GameSession session = fixture.session(logic);
         fixture.joinAll(session);
 
-        assertFalse(session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
+        assertEquals(GameSession.InputResult.NOT_CLAIMED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
         session.phase = SessionPhase.RUNNING;
-        assertTrue(session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
+        assertEquals(GameSession.InputResult.HANDLED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
         assertEquals(1, logic.attacks);
-        assertFalse(session.tryAttack(fixture.players.get(0), fixture.players.get(1)),
-                "同一 tick 的重复回调不能重复触发");
+        assertEquals(GameSession.InputResult.REJECTED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)),
+                "同一 tick 的重复回调不能重复触发，但仍要消费输入");
         assertEquals(1, logic.attacks);
 
         session.phaseTicks++;
-        assertTrue(session.tryAttack(fixture.players.get(0), fixture.players.get(2)));
+        assertEquals(GameSession.InputResult.HANDLED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(2)));
         assertEquals(2, logic.attacks);
 
         fixture.member(session, 1).state = MemberState.LEFT;
-        assertFalse(session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
+        assertEquals(GameSession.InputResult.NOT_CLAIMED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)),
+                "已退出目标不属于专用输入，保持原版 PVP");
         fixture.member(session, 1).state = MemberState.ACTIVE;
         fixture.players.get(0).stubLevel = fixture.otherLevel;
-        assertFalse(session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
+        assertEquals(GameSession.InputResult.NOT_CLAIMED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)),
+                "无效参与者不属于专用输入");
     }
 
     @Test
-    void unhandledAttackIsNotConsumed() throws Exception {
+    void unhandledAttackIsConsumedWithoutAdvancingSuccessCooldown() throws Exception {
         Fixture fixture = new Fixture(GameType.HOT_POTATO, 2);
+        RecordingLogic logic = new RecordingLogic();
+        logic.claimAttacks = true;
+        GameSession session = fixture.session(logic);
+        fixture.joinAll(session);
+        session.phase = SessionPhase.RUNNING;
+
+        assertEquals(GameSession.InputResult.REJECTED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
+        assertEquals(GameSession.InputResult.REJECTED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
+        assertEquals(2, logic.attacks, "未处理不等于成功，不能推进成功冷却");
+    }
+
+    @Test
+    void hotPotatoOnlyHolderClaimsAndRejectsInvalidTargets() throws Exception {
+        Fixture fixture = new Fixture(GameType.HOT_POTATO, 3);
+        HotPotatoGame potato = new HotPotatoGame();
+        GameSession session = fixture.session(potato);
+        fixture.joinAll(session);
+        session.phase = SessionPhase.RUNNING;
+        setPosition(fixture.players.get(0), 0, 64, 0);
+        setPosition(fixture.players.get(1), 1, 64, 0);
+        setPosition(fixture.players.get(2), 2, 64, 0);
+
+        Field holderField = HotPotatoGame.class.getDeclaredField("holder");
+        holderField.setAccessible(true);
+        holderField.set(potato, fixture.players.get(0).getUUID());
+
+        // 非持有者的攻击不属于传递操作，保留原版 PVP
+        assertEquals(GameSession.InputResult.NOT_CLAIMED,
+                session.tryAttack(fixture.players.get(1), fixture.players.get(2)));
+        // 持有者攻击已淘汰成员：目标不再参与，保持原版 PVP，不按传递处理
+        fixture.member(session, 1).state = MemberState.ELIMINATED;
+        assertEquals(GameSession.InputResult.NOT_CLAIMED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
+        assertEquals(fixture.players.get(0).getUUID(), holderField.get(potato));
+
+        // 有效目标：持有者的攻击才被接管并完成传递
+        fixture.member(session, 1).state = MemberState.ACTIVE;
+        assertEquals(GameSession.InputResult.HANDLED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
+        assertEquals(fixture.players.get(1).getUUID(), holderField.get(potato));
+    }
+
+    @Test
+    void ordinaryGameAttackKeepsVanillaPvp() throws Exception {
+        Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 2);
         RecordingLogic logic = new RecordingLogic();
         GameSession session = fixture.session(logic);
         fixture.joinAll(session);
         session.phase = SessionPhase.RUNNING;
 
-        assertFalse(session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
-        assertFalse(session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
-        assertEquals(2, logic.attacks);
+        assertEquals(GameSession.InputResult.NOT_CLAIMED,
+                session.tryAttack(fixture.players.get(0), fixture.players.get(1)));
+        assertEquals(0, logic.attacks, "未声明专用攻击的玩法不能消费 PVP");
     }
 
     private static final class RecordingLogic implements GameLogic {
@@ -278,6 +334,12 @@ class GameSessionEliminationTest {
         int endCount;
         int attacks;
         boolean handleAttacks;
+        boolean claimAttacks;
+
+        @Override
+        public boolean claimsAttack(GameSession session, ServerPlayer attacker, ServerPlayer victim) {
+            return claimAttacks;
+        }
 
         @Override
         public boolean onAttack(GameSession session, ServerPlayer attacker, ServerPlayer victim) {
@@ -352,6 +414,17 @@ class GameSessionEliminationTest {
         @Override public boolean isDeadOrDying() { return dead; }
         @Override public boolean isSpectator() { return spectator; }
         @Override public boolean onGround() { return true; }
+        @Override public boolean isInWater() { return false; }
+        @Override public boolean isInLava() { return false; }
+        @Override public boolean isPassenger() { return false; }
+        @Override public net.minecraft.world.item.ItemStack getMainHandItem() {
+            return net.minecraft.world.item.ItemStack.EMPTY;
+        }
+        @Override public boolean hasLineOfSight(net.minecraft.world.entity.Entity entity) { return true; }
+        @Override public boolean isWithinAttackRange(net.minecraft.world.item.ItemStack stack,
+                                                     net.minecraft.world.phys.AABB box, double margin) {
+            return true;
+        }
         @Override public float getAttackStrengthScale(float adjustTicks) { return 1.0f; }
         @Override public void resetAttackStrengthTicker() { }
         @Override public Component getName() { return Component.literal("p-" + id.toString().substring(0, 4)); }

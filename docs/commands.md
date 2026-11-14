@@ -1049,33 +1049,48 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 
 ```
 /fakegame                          # 主面板
-/fakegame list                     # 全部游戏、人数、简介与可用状态
-/fakegame info <游戏>              # 玩法、胜利条件、可调设置与依赖
+/fakegame list                     # 全部游戏按钮、人数、简介与可用状态
+/fakegame info <游戏>              # 参数页：玩法、胜利条件、按模式显示可调设置
 /fakegame create <游戏> [预设]      # 创建准备场次（默认 standard 预设）
 /fakegame join [场次]               # 加入等待中的场次
-/fakegame start [场次]              # 发起者/管理员点击开始，进入 3 秒倒计时
+/fakegame start [场次]              # 创建/调整/开始权限通过后进入 3 秒倒计时
 /fakegame leave [场次]              # 退出本局（随时可用）
-/fakegame cancel [场次]             # 结束并清理本局（发起者/管理员）
+/fakegame cancel [场次]             # 结束并清理本局（调整权限）
 /fakegame status [场次]             # 准备/进行面板、成员、检查与设置
-/fakegame invite [场次]             # 向附近玩家重新发送带场次 ID 的邀请
-/fakegame set <场次> <键> <值>      # 准备阶段修改本局设置
+/fakegame invite [场次]             # 本局成员向附近玩家发送带场次 ID 的邀请（限频）
+/fakegame again <场次>              # 继续下一局：复用配置与仍有效的场地
+/fakegame results <场次>            # 查看最近一局的冻结成绩
+/fakegame set <场次> <键> <值>      # 准备阶段修改本局设置，并记住个人默认；数值项可用范围内自定义值
+/fakegame savedefault <场次>        # 把本局参数保存为个人默认
+/fakegame prefs <游戏> <键> <值>    # 修改个人默认参数
 /fakegame guess <词>                # 你演我猜：提交猜测
+/fakegame word <场次>               # 你演我猜：表演者回看本轮题目
 /fakegame goal                      # 123木头人：发起者/管理员在脚下设终点
-/fakegame top [游戏]                # 排行榜（按游戏/模式/难度分榜）
-/fakegame me [游戏]                 # 我的累计战绩
+/fakegame top [游戏]                # 排行榜（按游戏/全部可比设置分榜）
+/fakegame me [游戏]                 # 我的累计战绩（含平局与弃权）
 /fakegame admin                     # 管理员设置面板
 /fakegame admin tempRules on|off    # 局内临时规则总开关（默认关闭）
 /fakegame admin radius <8-128>      # 区域半径上限
 /fakegame admin boundary <4-40>     # 边界粒子刷新周期（tick）
-/fakegame admin preset <名> <半径> <minY> <maxY>
+/fakegame admin access <create|adjust|start> <all|members|host|admin>
+/fakegame admin takeover <create|adjust|start> <on|off>
+/fakegame admin preset <名> <半径> <minY> <maxY> [rect <宽> <长>]
 ```
 
-准备阶段不再因人数满足自动开局：发起者在准备面板点击“开始”后才进入倒计时；倒计时期间人数不足、成员离线/死亡/跨维度或 123木头人起点圈失效会返回准备并说明原因。
+准备阶段不再因人数满足自动开局：具备开始权限的玩家在准备面板点击“开始”后才进入倒计时；倒计时期间人数不足、成员离线/死亡/跨维度、依赖规则关闭或玩法场地失效都会返回准备并说明原因。准备页与真正开局使用同一套检查（人数、有效成员、区域、依赖、终点/靶位/占点/危险方块等）。
+
+### 权限与参数
+
+- 创建、调整、开始三项权限分别配置：`access` 可选 `all`（所有人）、`members`（本局成员）、`host`（发起者）、`admin`（仅管理员）；默认创建所有人、调整与开始仅发起者。
+- `takeover` 为各动作独立的“管理员在线接管”开关，默认关闭。开关打开且服务器有真实管理员在线时，该动作只允许管理员；管理员全部离线后恢复基础权限。假人不计入在线管理员，也不能借控制假人取得权限。
+- 个人参数按“玩家 + 游戏”记忆，准备页与参数页修改后自动保存；本局仍使用独立快照，`savedefault` 可把整套本局参数保存为个人默认。管理员默认值只在没有个人值时使用。
+- 倒计时锁定参数；结束后 `[继续下一局]` 复用上一局配置与仍有效的场地，重新检查资格后才建立新场次。
 
 ### 区域与边界
 
-- 区域由管理员预设（`small` / `standard` / `large`，默认半径 32）与服务器级最大半径约束；普通发起者只能选择预设或管理员允许的范围，不能任意扩大。
-- 边界用只发给参与者的粒子弧段持续显示，接近时 ActionBar 提示距离；越界保留 100 tick 宽限，判定与显示共用同一半径和高度。
+- 区域由管理员预设（`small` / `standard` / `large`，默认半径 32）与服务器级最大半径约束；预设可选圆形（默认）或矩形（`rect <宽> <长>`）。普通发起者只能选择预设或管理员允许的范围，不能任意扩大。
+- 玩法决定场地类型：圆形、矩形、鞘翅三维空域，猜词类无场地限制（不强制进圈）。
+- 边界用只发给参与者的粒子持续显示，接近时 ActionBar 提示剩余距离；越界保留 100 tick 宽限，判定与显示共用同一份几何数据。
 - 鞘翅等飞行玩法额外显示并判定高度范围；不生成真实围墙、不修改世界边界、不用强制传送代替提示。
 
 ### 游戏列表
@@ -1086,15 +1101,15 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 | `rising_lava` | display=particles/blocks/flood, start_offset, rise_seconds, accelerate | 虚拟液面从场地下方上涨；无人淘汰时逐渐加速，有人淘汰后恢复基础速度 | 最后存活者 |
 | `red_light_green_light` | start_radius, goal=auto/manual | 准备阶段全员进入起点圈；绿灯走红灯停；终点检查水平距离与高度差 | 第一名抵达终点 |
 | `random_bans` | actions=all/basic/oneshot, round_seconds | 持续要求（跳跃/停下/潜行/移动）与限时完成（跳一次/抬头/低头），公布后有宽限 | 最后存活者 |
-| `safe_spot` | spots, rounds, round_seconds | 每轮 1~4 个点，先有效到达者立即得分并关闭该点；已领取归属不重分配 | 固定轮数后积分最高 |
-| `hide_and_seek` | mode=classic/shrink/herb, hide_seconds, seek_seconds | 寻找者躲藏阶段留在起点等待区（越界预警 3 秒后取消）；经典/隐身草抓捕需视线；缩小感染用有效攻击命中转换身份；隐身草模式高草隐身 | 按阵营与时限 |
-| `tag` | mode=freeze/infection, rescue_seconds, duration | 鬼持续接触生效；冰冻解救需持续接触，中断立即重置；感染入伙 | 鬼清场或幸存者撑到时限 |
-| `hot_potato` | fuse, pass_lock | 只有有效攻击命中才传递；短暂禁止立即传回上一名持有者；引线不因传递重置 | 最后存活者 |
-| `king_of_the_hill` | mode=single/rotate/simultaneous, points, rotate_seconds | 1~4 个点独立开启/争夺/得分；关闭的点不得分；多人争夺暂停得分 | 积分最高 |
-| `charades` | rounds | 表演者用动作演题，其他人 `/fakegame guess` 猜词 | 积分最高 |
-| `shooting` | mode=training/speed/accuracy/versus, targets, duration | 准星瞄准，原版换手动作发射（服务端消费，不交换双手）；虚拟射线检查遮挡/距离/频率；不消耗物品。versus 为多人同场比靶，不是玩家互射 | 比分最高；训练单人可玩 |
-| `elytra` | mode=rings/collect, rings, duration | 用自己的鞘翅按顺序穿环或自由收集；线段求交避免高速漏判 | 完成环线或收集最多 |
-| `snake` | speed, max_length, food_count | 持续行走；收集无主假人后尾巴沿历史路线前进；撞尾巴出局，尾巴落地变回无主假人 | 最后存活或尾巴最长 |
+| `safe_spot` | spots, rounds, round_seconds | 每轮 1~4 个点，公布后先给准备时间再开放；先有效到达者得分并关闭该点；同刻等距接触同一点随机抽签且每点唯一 | 固定轮数后积分最高 |
+| `hide_and_seek` | mode=classic/shrink/herb, assign=fair/random/host, hide_seconds, seek_seconds | 寻找者按公平轮换/随机/发起者分配，仅正式开局计入轮换；躲藏阶段留在等待区（越界预警 3 秒后取消）；经典/隐身草抓捕需视线；缩小感染只用有效攻击转换身份；首位寻找者离开后由其他猎人继续 | 按阵营与时限 |
+| `tag` | mode=freeze/infection, rescue_seconds, duration | 鬼持续接触生效；解救需持续接触与视线，中断立即重置、多人不叠加；冻结者与救援者看到同一进度，救出后有短暂脱身 | 鬼清场或幸存者撑到时限 |
+| `hot_potato` | fuse, pass_lock | 只有有效攻击命中才传递；短暂禁止立即传回上一名持有者；引线不因传递重置，持有者退出后余时原样接续 | 最后存活者 |
+| `king_of_the_hill` | mode=single/rotate/simultaneous, points, rotate_seconds | 单点固定、单点轮换、多点同时严格区分；每个点独立显示争夺/得分；多人争夺暂停得分 | 积分最高 |
+| `charades` | rounds | 表演者用动作演题，其他人 `/fakegame guess` 猜词；首位正确答案锁定本轮，轮数按人数取整保证机会相同 | 真实积分最高；全零平局 |
+| `shooting` | mode=training/speed/accuracy/versus, targets, weapon, target_size, duration, target_count, shots | 准星瞄准，原版换手动作发射（服务端消费，不交换双手）；立体球靶显示与命中半径一致，射线比较墙面与球面首次交点并绘制到命中点的粒子射线；固定球一枪消失后换到预验证位置，移动球从轨迹起点开始且同一次只计一次；手枪/步枪/粒子枪冷却 0.4/0.2/0.8 秒；训练/速度/准确度使用个人独立靶池且目标序列一致，只有抢靶共享目标；所有模式都有最长时间，速度/准确度按目标数/发数提前结束，超时按已命中数结算 | 训练/抢靶限时比分最高；速度赛先完成；准确度赛命中最多；超时未完成不授予胜场 |
+| `elytra` | mode=rings/collect, rings, duration | 必须真实滑翔；顺序穿环检查环面、方向与连续交点，过滤传送/重连跳变；收集耗尽或到时按总分 | 完成环线或总分最高 |
+| `snake` | speed, max_length, food_count | 每 tick 统一采样后批量判定；持续行走改用位置路径窗口识别，收集食物后尾巴沿历史路线前进；同刻碰撞整批结算 | 最后存活或尾巴最长 |
 | `murder_mystery` | script, round_seconds | 当前不可用：剧本导入与阶段机未完成本轮适配 | - |
 | `werewolf` | day_seconds, night_seconds | 当前不可用：阶段机未完成本轮适配 | - |
 | `draw_guess` | mode=classic/relay/same, rounds | 当前不可用：绘画与猜词的场次流程尚未接入 | - |
@@ -1105,9 +1120,10 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 - 真实死亡（怪物/摔落/真实岩浆）按原版流程处理，同时该玩家自动退出本局。
 - 击退、水流（含熔岩）与攀爬滑落在红灯与跳跃判定中豁免；活塞推力无服务端信号可区分，不在豁免范围。
 - 加入需存活、非旁观、同维度且在区域内；等待/倒计时期间死亡、掉线、跨维度、旁观自动退出，运行期越界保留 100 tick 宽限。
-- 同 tick 多人违规按同批淘汰结算；同 tick 抢点按距离、再按 UUID 稳定排序，不声称超过服务端 tick 精度。
+- 同 tick 多人违规按同批淘汰结算；同 tick 争抢同一点位时等距随机抽签，每个点仍只归属一人；同 tick 到达终点或完成环线按并列处理。
+- 局内专用攻击与换手只在对应场次、阶段和有效参与者范围内接管；本局成员之间的攻击即使被拒绝也会消费，不回落真实伤害；局外玩家之间仍是原版 PVP。
 - 局内临时能力只使用已开启规则或管理员总开关允许的局部适配；退出、淘汰、掉线、跨维度、结束、规则关闭和停服都会清理本局添加的效果。
-- 结果按游戏/模式/关键难度分榜，使用 UUID 入账；取消局不记正常胜场，同局只入账一次。
+- 结果在结束瞬间冻结；已完成成绩退出后仍保留，未完成退出记弃权并保留得分，不授予本局胜场。排行榜按游戏与全部影响可比性的设置分榜，使用 UUID 与在线名字快照，取消局不记正常胜负，同局只入账一次。
 
 ## /chatpunish - 聊天惩罚
 

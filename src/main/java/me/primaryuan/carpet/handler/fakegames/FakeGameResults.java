@@ -17,8 +17,9 @@ import java.util.UUID;
 /**
  * 假游戏战绩与排行榜（存档级，&lt;存档&gt;/carpet-pry-addition/fake-game-results.json）。
  *
- * <p>按游戏与关键模式分榜；使用 UUID 作为身份，显示名只作快照。每局只入账一次；
- * 取消局不入正常胜负。文件读取失败保留原文件并用空表运行，写入走基类原子写。</p>
+ * <p>按游戏与全部影响可比性的设置分榜；使用 UUID 作为身份，显示名只作在线时快照。
+ * 每局只入账一次；取消局不入正常胜负。积分、用时、并列与弃权分别记录，退出不会
+ * 抹去已完成成绩。文件读取失败保留原文件并用空表运行，写入走基类原子写。</p>
  */
 public final class FakeGameResults extends PryJsonStore {
 
@@ -43,15 +44,16 @@ public final class FakeGameResults extends PryJsonStore {
         INSTANCE.detach();
     }
 
-    public record TopEntry(UUID id, String name, int plays, int wins, int best, int total) {}
+    public record TopEntry(UUID id, String name, int plays, int wins, int draws, int abandons,
+                           int best, int total, int bestTimeTicks) {}
 
     /** 结算入账；中途取消不记正常胜负，也不生成“取消”排行榜记录。 */
-    public static void record(GameSession session, boolean cancelled, List<UUID> winners) {
+    public static boolean record(GameSession session, boolean cancelled, List<UUID> winners) {
         if (!INSTANCE.active || cancelled || session == null) {
-            return;
+            return false;
         }
         if (!INSTANCE.recordedSessions.add(session.id)) {
-            return;
+            return false;
         }
         while (INSTANCE.recordedSessions.size() > MAX_RECORDED_SESSIONS) {
             String oldest = INSTANCE.recordedSessions.iterator().next();
@@ -60,19 +62,30 @@ public final class FakeGameResults extends PryJsonStore {
         String key = session.resultKey();
         Map<UUID, Entry> board = INSTANCE.games.computeIfAbsent(key, ignored -> new LinkedHashMap<>());
         Set<UUID> winSet = new LinkedHashSet<>(winners);
+        Set<UUID> abandoned = session.abandoned();
         for (UUID id : session.participants()) {
             Entry entry = board.computeIfAbsent(id, ignored -> new Entry());
             entry.name = session.nameOf(id);
             entry.plays++;
             if (winSet.contains(id)) {
                 entry.wins++;
+                if (session.metric() == GameType.Metric.TIME && session.resultTicks() > 0) {
+                    int ticks = session.resultTicks();
+                    entry.bestTimeTicks = entry.bestTimeTicks <= 0
+                            ? ticks : Math.min(entry.bestTimeTicks, ticks);
+                }
             }
-            GameMember member = session.member(id);
-            int score = member == null ? 0 : member.score;
+            if (session.finalDraw()) {
+                entry.draws++;
+            }
+            if (abandoned.contains(id)) {
+                entry.abandons++;
+            }
+            int score = session.finalScore(id);
             entry.best = Math.max(entry.best, score);
             entry.total = safeAdd(entry.total, score);
         }
-        INSTANCE.save();
+        return INSTANCE.save();
     }
 
     private static int safeAdd(int a, int b) {
@@ -89,10 +102,12 @@ public final class FakeGameResults extends PryJsonStore {
         for (Map.Entry<UUID, Entry> e : board.entrySet()) {
             Entry entry = e.getValue();
             entries.add(new TopEntry(e.getKey(), entry.name, entry.plays, entry.wins,
-                    entry.best, entry.total));
+                    entry.draws, entry.abandons, entry.best, entry.total, entry.bestTimeTicks));
         }
         entries.sort(Comparator.comparingInt(TopEntry::wins).reversed()
                 .thenComparing(Comparator.comparingInt(TopEntry::best).reversed())
+                .thenComparing(entry -> entry.bestTimeTicks() <= 0
+                        ? Integer.MAX_VALUE : entry.bestTimeTicks())
                 .thenComparing(TopEntry::name, String.CASE_INSENSITIVE_ORDER));
         return entries.size() > limit ? entries.subList(0, limit) : entries;
     }
@@ -104,7 +119,7 @@ public final class FakeGameResults extends PryJsonStore {
         }
         Entry entry = board.get(id);
         return entry == null ? null : new TopEntry(id, entry.name, entry.plays, entry.wins,
-                entry.best, entry.total);
+                entry.draws, entry.abandons, entry.best, entry.total, entry.bestTimeTicks);
     }
 
     /** 有无该榜数据（面板据此显示“暂无战绩”）。 */
@@ -139,8 +154,12 @@ public final class FakeGameResults extends PryJsonStore {
                             record.name = object.has("name") ? object.get("name").getAsString() : "";
                             record.plays = object.has("plays") ? object.get("plays").getAsInt() : 0;
                             record.wins = object.has("wins") ? object.get("wins").getAsInt() : 0;
+                            record.draws = object.has("draws") ? object.get("draws").getAsInt() : 0;
+                            record.abandons = object.has("abandons") ? object.get("abandons").getAsInt() : 0;
                             record.best = object.has("best") ? object.get("best").getAsInt() : 0;
                             record.total = object.has("total") ? object.get("total").getAsInt() : 0;
+                            record.bestTimeTicks = object.has("bestTimeTicks")
+                                    ? object.get("bestTimeTicks").getAsInt() : 0;
                             board.put(id, record);
                         } catch (RuntimeException ignored) {
                         }
@@ -166,8 +185,11 @@ public final class FakeGameResults extends PryJsonStore {
                 object.addProperty("name", record.name);
                 object.addProperty("plays", record.plays);
                 object.addProperty("wins", record.wins);
+                object.addProperty("draws", record.draws);
+                object.addProperty("abandons", record.abandons);
                 object.addProperty("best", record.best);
                 object.addProperty("total", record.total);
+                object.addProperty("bestTimeTicks", record.bestTimeTicks);
                 entriesObject.add(entry.getKey().toString(), object);
             }
             boardObject.add("entries", entriesObject);
@@ -187,7 +209,10 @@ public final class FakeGameResults extends PryJsonStore {
         String name = "";
         int plays;
         int wins;
+        int draws;
+        int abandons;
         int best;
         int total;
+        int bestTimeTicks;
     }
 }

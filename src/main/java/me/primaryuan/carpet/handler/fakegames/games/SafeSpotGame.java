@@ -1,7 +1,7 @@
 package me.primaryuan.carpet.handler.fakegames.games;
 
-import me.primaryuan.carpet.handler.fakegames.GameMember;
 import me.primaryuan.carpet.handler.fakegames.GameSession;
+import me.primaryuan.carpet.handler.fakegames.GameMember;
 import me.primaryuan.carpet.handler.fakegames.SessionPhase;
 import me.primaryuan.carpet.i18n.ServerI18n;
 import net.minecraft.core.BlockPos;
@@ -9,14 +9,10 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -25,8 +21,10 @@ import java.util.UUID;
  * 关闭该点；倒计时结束时已领取的归属不再重新分配，没被领取的点直接关闭。
  * 不淘汰玩家、不套用“最后一人获胜”，固定轮数后按总分排名。
  *
- * <p>同 tick 多人进入同一点：按与点中心的距离升序，再按 UUID 字符串稳定比较，
- * 只把点判给第一人；不声称能区分低于服务端 tick 精度的反应先后。</p>
+ * <p>每轮先公布轮次并给短暂准备时间，之后才开放点位与判定，避免有人提前站在
+ * 候选点上直接得分；点位生成验证地面、净空、楼层与场地范围，生成失败先重试，
+ * 仍失败则说明原因并取消，不消耗有效轮数。同 tick 多人等距接触同一点时随机抽签，
+ * 每个点仍然只归属一人。</p>
  */
 public final class SafeSpotGame implements me.primaryuan.carpet.handler.fakegames.GameLogic {
 
@@ -34,6 +32,9 @@ public final class SafeSpotGame implements me.primaryuan.carpet.handler.fakegame
     private static final double CLAIM_DISTANCE = 1.5;
     private static final double SPOT_SPACING = 5.0;
     private static final int MAX_SAMPLES_PER_SPOT = 40;
+    /** 公布轮次到开放点位之间的准备时间（tick） */
+    private static final int OPEN_DELAY_TICKS = 40;
+    private static final int MAX_ROUND_ATTEMPTS = 3;
 
     private static final class Spot {
         final BlockPos pos;
@@ -51,7 +52,14 @@ public final class SafeSpotGame implements me.primaryuan.carpet.handler.fakegame
     private int round;
     private int rounds;
     private int roundTicks;
+    private int openDelayLeft;
     private int markerCounter;
+    private boolean open;
+
+    @Override
+    public void onPrepare(GameSession session) {
+        // 点位按轮生成，准备阶段只校验轮数与时长配置，不预占任何位置
+    }
 
     @Override
     public void onStart(GameSession session) {
@@ -65,6 +73,20 @@ public final class SafeSpotGame implements me.primaryuan.carpet.handler.fakegame
     public void onTick(GameSession session) {
         if (--roundLeft <= 0) {
             endRound(session);
+            return;
+        }
+        if (!open) {
+            openDelayLeft--;
+            if (openDelayLeft <= 0) {
+                open = true;
+                markSpots(session);
+                session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.safespot.open",
+                        spots.size()));
+                for (ServerPlayer player : session.activePlayers()) {
+                    me.primaryuan.carpet.handler.fakegames.FakeGameEffects.sound(player,
+                            net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING, 1.0f, 1.6f);
+                }
+            }
             return;
         }
         if (++markerCounter >= 10) {
@@ -92,33 +114,33 @@ public final class SafeSpotGame implements me.primaryuan.carpet.handler.fakegame
             session.finishDraw(ServerI18n.tr("carpetprimaryuan.fakegames.safespot.draw"));
             return;
         }
-        round++;
-        spots.clear();
-        claimedThisRound.clear();
         int wanted = desiredSpots(session);
         List<BlockPos> found = new ArrayList<>();
-        for (int i = 0; i < wanted; i++) {
-            BlockPos spot = sampleSpot(session, found);
-            if (spot != null) {
-                found.add(spot);
+        for (int attempt = 0; attempt < MAX_ROUND_ATTEMPTS && found.isEmpty(); attempt++) {
+            for (int i = 0; i < wanted; i++) {
+                BlockPos spot = sampleSpot(session, found);
+                if (spot != null) {
+                    found.add(spot);
+                }
             }
         }
+        if (found.isEmpty()) {
+            session.cancel("cancel_no_safespot",
+                    session.radius, session.activeCount());
+            return;
+        }
+        round++;
+        spots.clear();
         for (BlockPos pos : found) {
             spots.add(new Spot(pos));
         }
+        claimedThisRound.clear();
         roundLeft = roundTicks;
+        open = false;
+        openDelayLeft = OPEN_DELAY_TICKS;
+        markerCounter = 0;
         session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.safespot.round",
                 round, rounds, spots.size(), roundTicks / 20));
-        if (spots.isEmpty()) {
-            // 地形无法生成点时，直接进入下一轮或结束，不把整局卡死
-            if (round >= rounds) {
-                finishByScore(session);
-            } else {
-                roundLeft = 20;
-            }
-            return;
-        }
-        markSpots(session);
     }
 
     private int desiredSpots(GameSession session) {
@@ -143,6 +165,10 @@ public final class SafeSpotGame implements me.primaryuan.carpet.handler.fakegame
             double dx = x + 0.5 - (session.center.getX() + 0.5);
             double dz = z + 0.5 - (session.center.getZ() + 0.5);
             if (dx * dx + dz * dz > (double) session.radius * session.radius) {
+                continue;
+            }
+            if (session.area.finite() && !session.area.contains(x + 0.5, session.center.getY(),
+                    z + 0.5)) {
                 continue;
             }
             int y = session.level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
@@ -192,18 +218,14 @@ public final class SafeSpotGame implements me.primaryuan.carpet.handler.fakegame
         }
     }
 
-    /** 先到先得：同 tick 按距离、再按 UUID 稳定排序。 */
+    /** 先到先得：同 tick 等距接触同一点时随机抽签，每点只归属一人。 */
     private void checkClaims(GameSession session) {
         List<ServerPlayer> candidates = new ArrayList<>(session.activePlayers());
-        candidates.sort((a, b) -> {
-            int cmp = a.getUUID().toString().compareTo(b.getUUID().toString());
-            return cmp;
-        });
         for (Spot spot : spots) {
             if (spot.claimed) {
                 continue;
             }
-            ServerPlayer winner = null;
+            List<ServerPlayer> eligible = new ArrayList<>();
             double bestDistance = Double.MAX_VALUE;
             for (ServerPlayer player : candidates) {
                 if (claimedThisRound.contains(player.getUUID())) {
@@ -216,28 +238,31 @@ public final class SafeSpotGame implements me.primaryuan.carpet.handler.fakegame
                     continue;
                 }
                 double distance = dx * dx + dz * dz;
-                if (distance < bestDistance - 1.0E-9
-                        || (Math.abs(distance - bestDistance) <= 1.0E-9
-                        && winner != null && player.getUUID().toString()
-                        .compareTo(winner.getUUID().toString()) < 0)) {
+                if (distance < bestDistance - 1.0E-9) {
                     bestDistance = distance;
-                    winner = player;
+                    eligible.clear();
+                    eligible.add(player);
+                } else if (Math.abs(distance - bestDistance) <= 1.0E-9) {
+                    eligible.add(player);
                 }
             }
-            if (winner != null) {
-                spot.claimed = true;
-                spot.claimedBy = winner.getUUID();
-                claimedThisRound.add(winner.getUUID());
-                GameMember member = session.member(winner.getUUID());
-                if (member != null) {
-                    member.score++;
-                }
-                session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.safespot.claimed",
-                        winner.getName().getString(), spot.pos.getX(), spot.pos.getY(), spot.pos.getZ()));
-                for (ServerPlayer player : session.activePlayers()) {
-                    me.primaryuan.carpet.handler.fakegames.FakeGameEffects.sound(player,
-                            net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING, 1.0f, 1.6f);
-                }
+            if (eligible.isEmpty()) {
+                continue;
+            }
+            ServerPlayer winner = eligible.size() == 1 ? eligible.get(0)
+                    : eligible.get(session.level.getRandom().nextInt(eligible.size()));
+            spot.claimed = true;
+            spot.claimedBy = winner.getUUID();
+            claimedThisRound.add(winner.getUUID());
+            GameMember member = session.member(winner.getUUID());
+            if (member != null) {
+                member.score++;
+            }
+            session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.safespot.claimed",
+                    winner.getName().getString(), spot.pos.getX(), spot.pos.getY(), spot.pos.getZ()));
+            for (ServerPlayer player : session.activePlayers()) {
+                me.primaryuan.carpet.handler.fakegames.FakeGameEffects.sound(player,
+                        net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING, 1.0f, 1.6f);
             }
         }
     }
@@ -257,23 +282,7 @@ public final class SafeSpotGame implements me.primaryuan.carpet.handler.fakegame
         if (session.phase != SessionPhase.RUNNING) {
             return;
         }
-        int best = -1;
-        UUID bestId = null;
-        boolean tie = false;
-        for (GameMember member : session.allMembers()) {
-            if (member.score > best) {
-                best = member.score;
-                bestId = member.id;
-                tie = false;
-            } else if (member.score == best) {
-                tie = true;
-            }
-        }
-        if (bestId == null || best <= 0 || tie) {
-            session.finishDraw(ServerI18n.tr("carpetprimaryuan.fakegames.safespot.draw"));
-        } else {
-            session.finish(bestId);
-        }
+        session.finishTop(null);
     }
 
     private int claimedCount() {

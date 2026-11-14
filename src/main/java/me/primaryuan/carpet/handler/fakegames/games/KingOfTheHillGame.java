@@ -3,21 +3,26 @@ package me.primaryuan.carpet.handler.fakegames.games;
 import me.primaryuan.carpet.handler.fakegames.FakeGameBoundary;
 import me.primaryuan.carpet.handler.fakegames.GameMember;
 import me.primaryuan.carpet.handler.fakegames.GameSession;
+import me.primaryuan.carpet.handler.fakegames.SessionPhase;
 import me.primaryuan.carpet.i18n.ServerI18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
- * 占点游戏：管理员/发起者设置 1~4 个点，支持单点、单点轮换、多点同时开启。
+ * 占点游戏：管理员/发起者设置 1~4 个点，支持单点固定、单点轮换、多点同时开启。
  * 每个点独立显示开启/争夺/得分状态；关闭的点不显示也不得分。独占每秒 +1 分，
  * 多人同时在场则争夺暂停得分。时限到按积分排名。
+ *
+ * <p>点位在准备阶段生成并校验地面、净空与场地范围；校验失败在准备页说明并阻止
+ * 开局，不再回退到未经验证的中心高度。单点模式严格只使用一个点，多点同时模式
+ * 分别显示每个点，个人 HUD 按所在点提示。</p>
  */
 public final class KingOfTheHillGame implements me.primaryuan.carpet.handler.fakegames.GameLogic {
 
@@ -29,6 +34,8 @@ public final class KingOfTheHillGame implements me.primaryuan.carpet.handler.fak
 
     private final List<Hill> hills = new ArrayList<>();
     private String mode = "single";
+    private int requested;
+    private boolean hillIssue;
     private int activeIndex;
     private int rotateTicks;
     private int rotateLeft;
@@ -38,16 +45,54 @@ public final class KingOfTheHillGame implements me.primaryuan.carpet.handler.fak
     private int hudCooldown;
 
     @Override
+    public void onPrepare(GameSession session) {
+        mode = session.option("mode");
+        requested = requestedCount(session);
+        hills.clear();
+        hillIssue = false;
+        buildHills(session, requested);
+    }
+
+    @Override
+    public Component prepareIssue(GameSession session) {
+        if (hillIssue || hills.size() < requested) {
+            return ServerI18n.tr("carpetprimaryuan.fakegames.koth.no_hills", requested);
+        }
+        return null;
+    }
+
+    @Override
+    public void renderPreview(GameSession session) {
+        markAll(session);
+    }
+
+    @Override
     public void onStart(GameSession session) {
         mode = session.option("mode");
+        requested = requestedCount(session);
+        if (hills.isEmpty() || hills.size() < requested) {
+            buildHills(session, requested);
+        }
+        if (hills.isEmpty()) {
+            session.cancel("cancel_no_hills");
+            return;
+        }
         rotateTicks = Math.max(10, session.intOption("rotate_seconds", 30)) * 20;
         rotateLeft = rotateTicks;
         activeIndex = 0;
         timeLeft = Math.max(30, session.intOption("duration", 180)) * 20;
-        buildHills(session, Math.max(1, Math.min(4, session.intOption("points", 1))));
         session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.koth.start",
-                hills.size(), mode, timeLeft / 20));
+                hills.size(), ServerI18n.tr("carpetprimaryuan.fakegames.koth.mode." + mode)
+                        .getString(), timeLeft / 20));
         markAll(session);
+    }
+
+    private int requestedCount(GameSession session) {
+        if ("simultaneous".equals(mode) || "rotate".equals(mode)) {
+            return Math.max(1, Math.min(4, session.intOption("points", 1)));
+        }
+        // 单点固定：无论 points 配置多少都只使用一个点
+        return 1;
     }
 
     private void buildHills(GameSession session, int count) {
@@ -58,18 +103,28 @@ public final class KingOfTheHillGame implements me.primaryuan.carpet.handler.fak
             int z = session.center.getZ() + offsets[i][1];
             int y = session.level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
             BlockPos pos = new BlockPos(x, y, z);
-            if (session.level.hasChunkAt(pos)) {
-                BlockState ground = session.level.getBlockState(pos.below());
-                if (ground.isAir() || !ground.getFluidState().isEmpty()
-                        || !session.level.getBlockState(pos).isAir()
-                        || !session.level.getBlockState(pos.above()).isAir()) {
-                    pos = new BlockPos(x, session.center.getY(), z);
-                }
-            } else {
-                pos = new BlockPos(x, session.center.getY(), z);
+            if (!validHill(session, pos)) {
+                hillIssue = true;
+                continue;
             }
             hills.add(new Hill(pos, i));
         }
+    }
+
+    private boolean validHill(GameSession session, BlockPos pos) {
+        if (!session.level.hasChunkAt(pos)) {
+            return false;
+        }
+        if (session.area.finite() && !session.area.contains(pos.getX() + 0.5,
+                pos.getY(), pos.getZ() + 0.5)) {
+            return false;
+        }
+        BlockState ground = session.level.getBlockState(pos.below());
+        if (ground.isAir() || !ground.getFluidState().isEmpty()) {
+            return false;
+        }
+        return session.level.getBlockState(pos).isAir()
+                && session.level.getBlockState(pos.above()).isAir();
     }
 
     @Override
@@ -85,7 +140,7 @@ public final class KingOfTheHillGame implements me.primaryuan.carpet.handler.fak
             activeIndex = (activeIndex + 1) % Math.max(1, hills.size());
             if (previous != activeIndex) {
                 session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.koth.rotate",
-                        activeIndex + 1));
+                        activeIndex + 1, hills.size()));
             }
         }
         if (++markerCounter >= MARKER_INTERVAL) {
@@ -106,7 +161,10 @@ public final class KingOfTheHillGame implements me.primaryuan.carpet.handler.fak
         if ("simultaneous".equals(mode)) {
             return true;
         }
-        return hill.index == activeIndex;
+        if (hills.isEmpty()) {
+            return false;
+        }
+        return hills.get(Math.floorMod(activeIndex, hills.size())) == hill;
     }
 
     private void markAll(GameSession session) {
@@ -131,6 +189,7 @@ public final class KingOfTheHillGame implements me.primaryuan.carpet.handler.fak
         }
     }
 
+    /** 先确定本刻每个点的独占人数，再统一发分；争夺中的点暂停得分。 */
     private void awardPoints(GameSession session) {
         for (Hill hill : hills) {
             if (!active(hill)) {
@@ -173,33 +232,42 @@ public final class KingOfTheHillGame implements me.primaryuan.carpet.handler.fak
         for (ServerPlayer player : session.activePlayers()) {
             GameMember member = session.member(player.getUUID());
             int score = member == null ? 0 : member.score;
-            Hill nearest = hills.isEmpty() ? null : hills.get(activeIndex % hills.size());
-            int inside = nearest == null ? 0 : insideCount(session, nearest);
-            boolean in = nearest != null && active(nearest) && inHill(player, nearest);
-            FakeGameEffectsBar.send(player, ServerI18n.tr(in
-                            ? "carpetprimaryuan.fakegames.koth.hud_in"
-                            : "carpetprimaryuan.fakegames.koth.hud_out",
-                    score, seconds, inside, activeIndex + 1, hills.size()));
+            Hill current = currentHill(player);
+            if (current == null) {
+                FakeGameEffectsBar.send(player, ServerI18n.tr(
+                        "carpetprimaryuan.fakegames.koth.hud_out", score, seconds, 0,
+                        activeIndex + 1, hills.size()));
+                continue;
+            }
+            int inside = insideCount(session, current);
+            boolean contested = inside > 1;
+            FakeGameEffectsBar.send(player, ServerI18n.tr(contested
+                            ? "carpetprimaryuan.fakegames.koth.hud_contested"
+                            : "carpetprimaryuan.fakegames.koth.hud_in",
+                    score, seconds, inside, current.index + 1, hills.size()));
         }
     }
 
-    private void timeUp(GameSession session) {
-        int best = -1;
-        UUID bestId = null;
-        boolean tie = false;
-        for (GameMember member : session.allMembers()) {
-            if (member.score > best) {
-                best = member.score;
-                bestId = member.id;
-                tie = false;
-            } else if (member.score == best) {
-                tie = true;
+    private Hill currentHill(ServerPlayer player) {
+        for (Hill hill : hills) {
+            if (active(hill) && inHill(player, hill)) {
+                return hill;
             }
         }
-        if (bestId == null || best <= 0 || tie) {
+        return null;
+    }
+
+    private void timeUp(GameSession session) {
+        if (session.phase == SessionPhase.RUNNING) {
+            session.finishTop(null);
+        }
+    }
+
+    @Override
+    public void onPlayerLeave(GameSession session, java.util.UUID playerId, ServerPlayer player,
+                              boolean eliminated) {
+        if (session.phase == SessionPhase.RUNNING && session.activeCount() == 0) {
             session.finishDraw(ServerI18n.tr("carpetprimaryuan.fakegames.koth.draw"));
-        } else {
-            session.finish(bestId);
         }
     }
 

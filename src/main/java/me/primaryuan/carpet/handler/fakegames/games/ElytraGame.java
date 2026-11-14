@@ -6,6 +6,7 @@ import me.primaryuan.carpet.handler.fakegames.GameSession;
 import me.primaryuan.carpet.handler.fakegames.SessionPhase;
 import me.primaryuan.carpet.i18n.ServerI18n;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
@@ -34,9 +35,46 @@ public final class ElytraGame implements me.primaryuan.carpet.handler.fakegames.
     private final Set<Integer> collected = new LinkedHashSet<>();
     private final Map<UUID, Integer> nextRing = new HashMap<>();
     private final Map<UUID, Vec3> previous = new HashMap<>();
+    private final Map<UUID, Boolean> previousGliding = new HashMap<>();
+    private static final double MAX_STEP = 16.0;
     private String mode = "rings";
     private int timeLeft;
     private int hudCooldown;
+
+    @Override
+    public void onPrepare(GameSession session) {
+        mode = session.option("mode");
+        if (!rings.isEmpty() || !coins.isEmpty()) {
+            return;
+        }
+        if ("collect".equals(mode)) {
+            buildCoins(session, Math.max(4, session.intOption("rings", 8)) * 3);
+        } else {
+            buildRings(session, Math.max(3, session.intOption("rings", 8)));
+        }
+    }
+
+    @Override
+    public Component prepareIssue(GameSession session) {
+        boolean hasTargets = "collect".equals(session.option("mode"))
+                ? !coins.isEmpty() : !rings.isEmpty();
+        return hasTargets ? null
+                : ServerI18n.tr("carpetprimaryuan.fakegames.elytra.no_targets");
+    }
+
+    @Override
+    public void renderPreview(GameSession session) {
+        if ("collect".equals(mode)) {
+            for (Vec3 coin : coins) {
+                for (ServerPlayer player : session.activePlayers()) {
+                    FakeGameBoundary.sendTo(player, ParticleTypes.END_ROD,
+                            coin.x, coin.y, coin.z, 2, 0.1, 0.1, 0.1, 0.0);
+                }
+            }
+        } else {
+            renderAll(session);
+        }
+    }
 
     @Override
     public void onStart(GameSession session) {
@@ -47,6 +85,7 @@ public final class ElytraGame implements me.primaryuan.carpet.handler.fakegames.
         collected.clear();
         nextRing.clear();
         previous.clear();
+        previousGliding.clear();
         if ("collect".equals(mode)) {
             buildCoins(session, Math.max(4, session.intOption("rings", 8)) * 3);
         } else {
@@ -108,20 +147,41 @@ public final class ElytraGame implements me.primaryuan.carpet.handler.fakegames.
             timeUp(session);
             return;
         }
+        List<ServerPlayer> completed = new ArrayList<>();
         for (ServerPlayer player : session.activePlayers()) {
             Vec3 now = player.position();
+            boolean gliding = player.isFallFlying();
             Vec3 before = previous.put(player.getUUID(), now);
+            boolean wasGliding = Boolean.TRUE.equals(previousGliding.put(player.getUUID(), gliding));
             if (before == null) {
+                continue;
+            }
+            // 传送、重连或极端卡顿造成的跳变不作为连续路径
+            if (before.distanceToSqr(now) > MAX_STEP * MAX_STEP) {
+                continue;
+            }
+            if (!gliding && !wasGliding) {
                 continue;
             }
             if ("collect".equals(mode)) {
                 collectCoins(session, player, before, now);
-            } else {
-                passRings(session, player, before, now);
+            } else if (passRings(session, player, before, now)) {
+                completed.add(player);
             }
             if (session.phase != SessionPhase.RUNNING) {
                 return;
             }
+        }
+        if (!completed.isEmpty()) {
+            // 同 tick 多人完成：并列，不让遍历顺序决定胜负
+            if (completed.size() == 1) {
+                session.finish(completed.get(0).getUUID());
+            } else {
+                session.finishDraw(ServerI18n.tr("carpetprimaryuan.fakegames.elytra.finish_draw",
+                        String.join(", ", completed.stream()
+                                .map(p -> p.getName().getString()).toList())));
+            }
+            return;
         }
         if (--hudCooldown <= 0) {
             hudCooldown = 20;
@@ -130,16 +190,17 @@ public final class ElytraGame implements me.primaryuan.carpet.handler.fakegames.
         }
     }
 
-    private void passRings(GameSession session, ServerPlayer player, Vec3 before, Vec3 now) {
+    /** 按顺序穿过环面；一段高速路径可以连续通过多个环。返回是否完成全部环。 */
+    private boolean passRings(GameSession session, ServerPlayer player, Vec3 before, Vec3 now) {
         Integer index = nextRing.get(player.getUUID());
         if (index == null) {
-            return;
+            return false;
         }
-        if (index >= rings.size()) {
-            return;
-        }
-        Vec3 ring = rings.get(index);
-        if (segmentHitsSphere(before, now, ring, RING_RADIUS)) {
+        while (index < rings.size()) {
+            Vec3 ring = rings.get(index);
+            if (!crossesRing(before, now, ring, ringNormal(index))) {
+                break;
+            }
             index++;
             nextRing.put(player.getUUID(), index);
             GameMember member = session.member(player.getUUID());
@@ -152,10 +213,29 @@ public final class ElytraGame implements me.primaryuan.carpet.handler.fakegames.
                 FakeGameBoundary.sendTo(viewer, ParticleTypes.END_ROD,
                         ring.x, ring.y, ring.z, 12, 0.4, 0.4, 0.4, 0.05);
             }
-            if (index >= rings.size()) {
-                session.finish(player.getUUID());
-            }
         }
+        return index >= rings.size();
+    }
+
+    private Vec3 ringNormal(int index) {
+        Vec3 next = rings.get((index + 1) % rings.size());
+        Vec3 direction = next.subtract(rings.get(index));
+        if (direction.lengthSqr() < 1.0E-6) {
+            return new Vec3(0, 0, 1);
+        }
+        return direction.normalize();
+    }
+
+    /** 只接受沿环法线正向的穿越；交点必须落在环半径内。 */
+    static boolean crossesRing(Vec3 start, Vec3 end, Vec3 center, Vec3 normal) {
+        double d0 = start.subtract(center).dot(normal);
+        double d1 = end.subtract(center).dot(normal);
+        if (!(d0 < 0 && d1 >= 0)) {
+            return false;
+        }
+        double t = d0 / (d0 - d1);
+        Vec3 point = start.lerp(end, t);
+        return point.distanceToSqr(center) <= RING_RADIUS * RING_RADIUS;
     }
 
     private void collectCoins(GameSession session, ServerPlayer player, Vec3 before, Vec3 now) {
@@ -177,7 +257,10 @@ public final class ElytraGame implements me.primaryuan.carpet.handler.fakegames.
                             coin.x, coin.y, coin.z, 10, 0.3, 0.3, 0.3, 0.02);
                 }
                 if (collected.size() >= coins.size()) {
-                    session.finish(player.getUUID());
+                    // 最后一枚金币只结束收集阶段，胜负按总分，不由拾取者直接获胜
+                    session.broadcast(ServerI18n.tr(
+                            "carpetprimaryuan.fakegames.elytra.collect_done"));
+                    session.finishTop(null);
                     return;
                 }
             }
@@ -261,29 +344,14 @@ public final class ElytraGame implements me.primaryuan.carpet.handler.fakegames.
     }
 
     private void timeUp(GameSession session) {
-        int best = -1;
-        UUID bestId = null;
-        boolean tie = false;
-        for (GameMember member : session.allMembers()) {
-            if (member.score > best) {
-                best = member.score;
-                bestId = member.id;
-                tie = false;
-            } else if (member.score == best) {
-                tie = true;
-            }
-        }
-        if (bestId == null || best <= 0 || tie) {
-            session.finishDraw(ServerI18n.tr("carpetprimaryuan.fakegames.elytra.draw"));
-        } else {
-            session.finish(bestId);
-        }
+        session.finishTop(null);
     }
 
     @Override
     public void onPlayerLeave(GameSession session, UUID playerId, ServerPlayer player, boolean eliminated) {
         nextRing.remove(playerId);
         previous.remove(playerId);
+        previousGliding.remove(playerId);
         if (session.phase == SessionPhase.RUNNING && session.activeCount() == 0) {
             session.finishDraw(ServerI18n.tr("carpetprimaryuan.fakegames.elytra.draw"));
         }
@@ -296,6 +364,7 @@ public final class ElytraGame implements me.primaryuan.carpet.handler.fakegames.
         collected.clear();
         nextRing.clear();
         previous.clear();
+        previousGliding.clear();
     }
 
     private static final class FakeGameEffectsBar {

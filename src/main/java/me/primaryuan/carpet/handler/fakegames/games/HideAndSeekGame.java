@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 躲猫猫：经典、缩小感染、隐身草三种模式。
@@ -55,6 +56,70 @@ public final class HideAndSeekGame implements me.primaryuan.carpet.handler.fakeg
     private int hintCooldown;
     private int hudCooldown;
     private int seekerOutsideTicks;
+    private UUID preparedSeeker;
+    /** 跨会话的寻找者次数：公平轮换只在正式开局消耗，退出重进不清空。 */
+    private static final Map<UUID, Integer> SEEKER_COUNTS = new ConcurrentHashMap<>();
+
+    @Override
+    public void onPrepare(GameSession session) {
+        // 已确定的预览寻找者只要仍有效就保持，避免准备页随成员变动反复换人
+        boolean valid = preparedSeeker != null
+                && session.member(preparedSeeker) != null
+                && session.member(preparedSeeker).state
+                == me.primaryuan.carpet.handler.fakegames.MemberState.ACTIVE
+                && session.player(preparedSeeker) != null;
+        if (!valid) {
+            preparedSeeker = chooseSeeker(session);
+        }
+        ServerPlayer seekerPlayer = preparedSeeker == null ? null : session.player(preparedSeeker);
+        seekerAnchor = seekerPlayer == null ? null : seekerPlayer.position();
+    }
+
+    @Override
+    public void renderPreview(GameSession session) {
+        if (seeking) {
+            return;
+        }
+        ServerPlayer seekerPlayer = preparedSeeker == null ? null : session.player(preparedSeeker);
+        if (seekerPlayer == null) {
+            return;
+        }
+        me.primaryuan.carpet.handler.fakegames.FakeGameBoundary.markCircle(
+                session, seekerPlayer.getX(), seekerPlayer.getZ(), seekerPlayer.getY(),
+                WAIT_RADIUS, ParticleTypes.HAPPY_VILLAGER);
+    }
+
+    /** 角色分配：公平轮换（默认）、独立随机或指定发起者。 */
+    private UUID chooseSeeker(GameSession session) {
+        List<ServerPlayer> actives = session.activePlayers();
+        if (actives.isEmpty()) {
+            return null;
+        }
+        String assign = session.option("assign");
+        if ("host".equals(assign)) {
+            for (ServerPlayer player : actives) {
+                if (player.getUUID().equals(session.host)) {
+                    return player.getUUID();
+                }
+            }
+        }
+        if ("random".equals(assign)) {
+            return actives.get(session.level.getRandom().nextInt(actives.size())).getUUID();
+        }
+        int best = Integer.MAX_VALUE;
+        List<ServerPlayer> candidates = new ArrayList<>();
+        for (ServerPlayer player : actives) {
+            int count = SEEKER_COUNTS.getOrDefault(player.getUUID(), 0);
+            if (count < best) {
+                best = count;
+                candidates.clear();
+                candidates.add(player);
+            } else if (count == best) {
+                candidates.add(player);
+            }
+        }
+        return candidates.get(session.level.getRandom().nextInt(candidates.size())).getUUID();
+    }
 
     @Override
     public void onStart(GameSession session) {
@@ -62,7 +127,16 @@ public final class HideAndSeekGame implements me.primaryuan.carpet.handler.fakeg
         hideTicks = Math.max(10, session.intOption("hide_seconds", 60)) * 20;
         seekTicks = Math.max(30, session.intOption("seek_seconds", 180)) * 20;
         List<ServerPlayer> actives = session.activePlayers();
-        seeker = actives.get(session.level.getRandom().nextInt(actives.size())).getUUID();
+        seeker = preparedSeeker;
+        if (seeker == null || session.member(seeker) == null
+                || session.member(seeker).state != me.primaryuan.carpet.handler.fakegames.MemberState.ACTIVE) {
+            seeker = chooseSeeker(session);
+        }
+        if (seeker == null) {
+            session.cancel("cancel_no_seeker");
+            return;
+        }
+        SEEKER_COUNTS.merge(seeker, 1, Integer::sum);
         hunters.clear();
         hunters.add(seeker);
         frozen.clear();
@@ -227,6 +301,14 @@ public final class HideAndSeekGame implements me.primaryuan.carpet.handler.fakeg
         }
     }
 
+    /** 只有缩小感染模式下猎人对躲藏者的攻击才属于玩法输入。 */
+    @Override
+    public boolean claimsAttack(GameSession session, ServerPlayer attacker, ServerPlayer victim) {
+        return "shrink".equals(mode) && seeking && session.phase == SessionPhase.RUNNING
+                && hunters.contains(attacker.getUUID())
+                && !hunters.contains(victim.getUUID());
+    }
+
     /** 缩小感染：有效攻击命中躲藏者才转换身份，不产生真实伤害。 */
     @Override
     public boolean onAttack(GameSession session, ServerPlayer attacker, ServerPlayer victim) {
@@ -347,7 +429,18 @@ public final class HideAndSeekGame implements me.primaryuan.carpet.handler.fakeg
             return;
         }
         if (playerId.equals(seeker)) {
-            timeUp(session);
+            // 首位寻找者离开：仍有其他猎人时继续，由下一名猎人接管；否则按剩余阵营结算
+            if (!hunters.isEmpty()) {
+                seeker = hunters.iterator().next();
+                session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.hns.seeker_changed",
+                        session.nameOf(seeker)));
+                if (!seeking) {
+                    seekerAnchor = session.player(seeker) == null
+                            ? null : session.player(seeker).position();
+                }
+            } else {
+                timeUp(session);
+            }
         } else if (hiderCount(session) == 0) {
             session.finishTeam(hunters,
                     ServerI18n.tr("carpetprimaryuan.fakegames.hns.hunters_win"));
@@ -390,5 +483,6 @@ public final class HideAndSeekGame implements me.primaryuan.carpet.handler.fakeg
         frozen.clear();
         touchTicks.clear();
         seekerOutsideTicks = 0;
+        preparedSeeker = null;
     }
 }

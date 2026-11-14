@@ -953,33 +953,48 @@ The `fakeGames` rule controls the whole tree (hidden when off). `/fakegame` is t
 
 ```
 /fakegame                          # main panel
-/fakegame list                     # all games, player counts, intros and availability
-/fakegame info <game>              # gameplay, win condition, settings and dependencies
+/fakegame list                     # game buttons, player counts, intros and availability
+/fakegame info <game>              # parameter page: gameplay, win condition, mode-specific settings
 /fakegame create <game> [preset]   # create a lobby (standard preset by default)
 /fakegame join [session]           # join a waiting session
-/fakegame start [session]          # host/admin starts a 3-second countdown
+/fakegame start [session]          # starts a 3-second countdown after the start permission check
 /fakegame leave [session]          # leave at any time
-/fakegame cancel [session]         # end and clean up (host/admin)
+/fakegame cancel [session]         # end and clean up (adjust permission)
 /fakegame status [session]         # lobby/running panel, members, checks and settings
-/fakegame invite [session]         # resend invites carrying the session ID
-/fakegame set <session> <key> <value>
+/fakegame invite [session]         # members invite nearby players with the session ID (rate-limited)
+/fakegame again <session>          # play again with the same setup and still-valid venue
+/fakegame results <session>        # frozen result of the most recent session
+/fakegame set <session> <key> <value>  # change the snapshot and remember your default; numeric settings accept bounded custom values
+/fakegame savedefault <session>    # save this session's settings as your personal default
+/fakegame prefs <game> <key> <value>   # change personal default parameters
 /fakegame guess <word>             # charades guess
+/fakegame word <session>           # charades: performer reviews this round's word
 /fakegame goal                     # red light green light: set the goal at your feet
-/fakegame top [game]               # leaderboard by game/mode/difficulty
-/fakegame me [game]                # personal stats
+/fakegame top [game]               # leaderboard grouped by every comparable setting
+/fakegame me [game]                # personal stats (wins/draws/abandons)
 /fakegame admin                    # admin panel
 /fakegame admin tempRules on|off    # in-game temporary rule switch (off by default)
 /fakegame admin radius <8-128>      # maximum region radius
 /fakegame admin boundary <4-40>     # boundary particle interval (ticks)
-/fakegame admin preset <name> <radius> <minY> <maxY>
+/fakegame admin access <create|adjust|start> <all|members|host|admin>
+/fakegame admin takeover <create|adjust|start> <on|off>
+/fakegame admin preset <name> <radius> <minY> <maxY> [rect <width> <length>]
 ```
 
-The lobby no longer auto-starts when the minimum player count is met: the host clicks Start. If a condition fails during the countdown (players, death, disconnect, dimension, or the start circle in Red Light Green Light), the session returns to the lobby with the reason.
+The lobby no longer auto-starts when the minimum player count is met: a player with start permission clicks Start. If a condition fails during the countdown (players, death, disconnect, dimension, disabled dependency, or an invalid goal/target/hill/hazard), the session returns to the lobby with the reason. The lobby and the real start use the same validation set.
+
+### Permissions and parameters
+
+- Create, adjust and start are configured separately: `access` accepts `all`, `members`, `host` or `admin`; defaults are everyone for create, host for adjust/start.
+- `takeover` is a per-action "admin online takeover" switch, off by default. When enabled and a real admin is online, only admins may perform that action; when all admins are offline, the base access applies. Fake players neither count as online admins nor gain rights by controlling one.
+- Personal parameters are remembered per player and game; the session still uses its own snapshot, and `savedefault` copies the whole snapshot to your defaults. Admin defaults apply only when no personal value exists.
+- Parameters lock during the countdown. After the game, `[Play again]` reuses the setup and still-valid venue and re-checks eligibility before creating a new session.
 
 ### Region and boundary
 
-- Regions come from admin presets (`small` / `standard` / `large`; default radius 32) and the server-level maximum radius; ordinary hosts cannot expand beyond them.
-- The boundary is drawn with participant-only particle arcs; ActionBar warnings appear near the edge. Out-of-bounds keeps a 100-tick grace, and rendering shares the same radius/height as judgement.
+- Regions come from admin presets (`small` / `standard` / `large`; default radius 32) and the server-level maximum radius; presets may be circular (default) or rectangular (`rect <width> <length>`). Ordinary hosts cannot expand beyond them.
+- The game type decides the venue: circle, rectangle, elytra 3D volume, or no venue at all (word games do not force players into a circle).
+- The boundary is drawn with participant-only particles; ActionBar warnings show remaining distance. Out-of-bounds keeps a 100-tick grace, and rendering shares the same geometry as judgement.
 - Elytra-style games also show and enforce a vertical range. No real walls, no world-border changes, no forced teleport as a substitute for warnings.
 
 ### Game list
@@ -990,15 +1005,15 @@ The lobby no longer auto-starts when the minimum player count is met: the host c
 | `rising_lava` | display=particles/blocks/flood, start_offset, rise_seconds, accelerate | Virtual surface rises from below the arena; accelerates while nobody is eliminated, resets after an elimination | Last standing |
 | `red_light_green_light` | start_radius, goal=auto/manual | Everyone must be in the start circle; move on green, freeze on red; goal checks horizontal and vertical distance | First to the goal |
 | `random_bans` | actions=all/basic/oneshot, round_seconds | Sustained rules (jump/stop/sneak/move) and one-shot tasks (jump/look up/look down) with reaction grace | Last standing |
-| `safe_spot` | spots, rounds, round_seconds | 1-4 spots per round; first valid arrival scores and closes the spot; claims are not reassigned | Highest score after fixed rounds |
-| `hide_and_seek` | mode=classic/shrink/herb, hide_seconds, seek_seconds | The seeker stays in the start waiting area (warning, then cancel after 3 s outside); classic/herb capture needs line of sight; shrink-infection converts on effective hits; herb mode grants tall-grass invisibility | Team/time based |
-| `tag` | mode=freeze/infection, rescue_seconds, duration | Ghost touch sustains; rescue requires sustained contact and resets on interruption; infection joins the ghosts | Ghosts clear or runners survive |
-| `hot_potato` | fuse, pass_lock | Only effective attacks pass the potato; immediate back-pass is briefly locked; passing does not reset the fuse | Last standing |
-| `king_of_the_hill` | mode=single/rotate/simultaneous, points, rotate_seconds | 1-4 independently shown points; closed points never score; contested points pause scoring | Highest score |
-| `charades` | rounds | Performer acts the word; others guess with `/fakegame guess` | Highest score |
-| `shooting` | mode=training/speed/accuracy/versus, targets, duration | Aim with the crosshair; the vanilla swap-hand action fires (consumed by the server, hands do not swap); virtual ray checks occlusion/distance/rate; no item use. `versus` is a multiplayer target score race, not player-vs-player shooting | Highest score; training supports solo |
-| `elytra` | mode=rings/collect, rings, duration | Use your own elytra; pass rings in order or collect coins; segment intersection avoids high-speed misses | Finish rings or most coins |
-| `snake` | speed, max_length, food_count | Keep moving; collecting an ownerless fake grows a tail that follows your recorded path; hitting a tail eliminates; tails become ownerless fakes | Last standing or longest tail |
+| `safe_spot` | spots, rounds, round_seconds | 1-4 spots per round, revealed then opened after a short ready window; first valid arrival scores and closes the spot; equal-distance claims in one tick are drawn at random and each spot stays unique | Highest score after fixed rounds |
+| `hide_and_seek` | mode=classic/shrink/herb, assign=fair/random/host, hide_seconds, seek_seconds | Seeker selection is fair rotation, random or host (only a real start consumes the rotation record); the seeker stays in the waiting area (warning, then cancel after 3 s outside); classic/herb capture needs line of sight; shrink-infection converts only on effective hits; if the first seeker leaves, another hunter continues | Team/time based |
+| `tag` | mode=freeze/infection, rescue_seconds, duration | Ghost touch sustains; rescue needs sustained contact and line of sight, resets on interruption and does not stack; frozen players and rescuers share progress; rescued players get a short escape window | Ghosts clear or runners survive |
+| `hot_potato` | fuse, pass_lock | Only effective attacks pass the potato; immediate back-pass is briefly locked; passing does not reset the fuse and a holder leaving keeps the remaining fuse | Last standing |
+| `king_of_the_hill` | mode=single/rotate/simultaneous, points, rotate_seconds | Single fixed, single rotating and simultaneous multi-hill are strictly separated; each hill shows contested/scoring; contested hills pause scoring | Highest score |
+| `charades` | rounds | Performer acts the word; others guess with `/fakegame guess`; the first correct answer locks the round, and rounds are rounded to equal turns | Highest real score; all-zero draw |
+| `shooting` | mode=training/speed/accuracy/versus, targets, weapon, target_size, duration, target_count, shots | Aim with the crosshair; the vanilla swap-hand action fires (consumed by the server, hands do not swap); 3D sphere targets match display and hit radius, the ray compares wall and sphere first hits and draws particles exactly to the hit point; fixed targets vanish for one hit and respawn at a pre-validated point, moving targets start at the trajectory origin and score once per appearance; pistol/rifle/particle gun cooldowns are 0.4/0.2/0.8 s; training/speed/accuracy use independent per-player target pools with the same sequence, only shared-target mode uses one pool; every mode has a maximum time, speed/accuracy end early on target count/shot count, and a timeout ranks by hits | Highest score for training/shared targets; first to finish for speed; most hits for accuracy; unfinished timeout players never win |
+| `elytra` | mode=rings/collect, rings, duration | Real gliding required; ordered rings check the ring plane, direction and consecutive intersections; teleport/reconnect jumps are filtered; total score decides when collection ends or time runs out | Finish rings or highest total |
+| `snake` | speed, max_length, food_count | Samples all players each tick, then resolves stillness, food and collisions in batches; walking stillness uses a path window; tails follow recorded paths; same-tick collisions settle together | Last standing or longest tail |
 | `murder_mystery` | script, round_seconds | Currently unavailable: script import and phase machine not adapted this round | - |
 | `werewolf` | day_seconds, night_seconds | Currently unavailable: phase machine not adapted this round | - |
 | `draw_guess` | mode=classic/relay/same, rounds | Currently unavailable: painting and guessing are not yet connected to the game flow | - |
@@ -1009,9 +1024,10 @@ The lobby no longer auto-starts when the minimum player count is met: the host c
 - Real deaths follow vanilla while the player leaves the session.
 - Knockback, water/lava flow and climbing are exempt in red-light and jump checks; piston pushes have no server-side signal and are not exempt.
 - Joining requires alive, non-spectator, same dimension and inside the region. Death, disconnect, dimension change and spectator leave automatically; out-of-bounds keeps a 100-tick grace.
-- Multiple violations in one tick resolve as one batch; same-tick spot claims use distance then UUID order, without claiming sub-tick precision.
+- Multiple violations in one tick resolve as one batch; equal-distance claims on the same spot are drawn at random while each spot stays unique; same-tick goal/ring completions are treated as a draw.
+- Dedicated attacks and swap-hand input are taken over only in the matching session, phase and effective-participant range. Attacks between members are consumed even when the game rejects them, so real damage never leaks through; attacks between non-members remain vanilla PVP.
 - Temporary in-game abilities come only from enabled rules or the admin switch; leaving, elimination, disconnect, dimension change, end, rule disable and server stop clean up every effect added by the session.
-- Results are separated by game/mode/key difficulty and keyed by UUID; cancelled sessions never count as wins and a session is recorded once.
+- Results freeze at the end. Finished results survive a later quit; quitting before finishing records an abandon with the current score but no win. Boards are grouped by the game and every comparable setting, keyed by UUID with an online name snapshot; cancelled sessions never count and a session is recorded once.
 
 ## Server Transfer Commands
 

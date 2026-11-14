@@ -6,6 +6,7 @@ import me.primaryuan.carpet.handler.fakegames.SessionPhase;
 import me.primaryuan.carpet.handler.fakegames.SustainCounter;
 import me.primaryuan.carpet.i18n.ServerI18n;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.phys.Vec3;
@@ -43,10 +44,15 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
     private final Map<UUID, Vec3> frozen = new HashMap<>();
     private final SustainCounter touchTicks = new SustainCounter(TOUCH_SUSTAIN);
     private final Map<UUID, SustainCounter> rescueCounters = new HashMap<>();
+    private final Map<UUID, Integer> freeGrace = new HashMap<>();
+    private final Map<UUID, Integer> captures = new HashMap<>();
+    private int rescues;
     private int rescueRequired = 20;
     private int timeLeft;
     private int hintCooldown;
     private final Set<UUID> glowing = new LinkedHashSet<>();
+    /** 解冻后的短暂脱身时间（tick），避免原地再次被冻结 */
+    private static final int RESCUE_GRACE_TICKS = 20;
 
     @Override
     public void onStart(GameSession session) {
@@ -62,11 +68,14 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
         touchTicks.clear();
         frozen.clear();
         glowing.clear();
+        freeGrace.clear();
+        captures.clear();
+        rescues = 0;
         String modeKey = infection ? "infection" : "freeze";
         ServerPlayer ghostPlayer = session.player(firstGhost);
         session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.tag.start_" + modeKey,
                 ghostPlayer == null ? "?" : ghostPlayer.getName().getString(),
-                timeLeft / 20, rescueRequired / 20));
+                timeLeft / 20, rescueRequired / 20.0));
         if (ghostPlayer != null) {
             ghostPlayer.sendSystemMessage(ServerI18n.tr(
                     "carpetprimaryuan.fakegames.tag.you_ghost_" + modeKey));
@@ -80,7 +89,9 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
             timeUp(session);
             return;
         }
-        if (checkTouches(session)) {
+        // 冻结/感染、解冻与结算按整刻顺序处理：先完成本刻全部接触，再解冻，最后结算
+        checkTouches(session);
+        if (session.phase != SessionPhase.RUNNING) {
             return;
         }
         checkFrozenMovement(session);
@@ -91,6 +102,18 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
         if (session.phase != SessionPhase.RUNNING) {
             return;
         }
+        checkEnd(session);
+        if (session.phase != SessionPhase.RUNNING) {
+            return;
+        }
+        for (UUID id : new ArrayList<>(freeGrace.keySet())) {
+            int left = freeGrace.get(id) - 1;
+            if (left <= 0) {
+                freeGrace.remove(id);
+            } else {
+                freeGrace.put(id, left);
+            }
+        }
         if (--hintCooldown <= 0) {
             hintCooldown = HINT_INTERVAL;
             sendHints(session);
@@ -98,7 +121,7 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
     }
 
     /** 触碰检测（每 tick）：同一目标连续 5 tick 处于任一鬼的范围内才触发。 */
-    private boolean checkTouches(GameSession session) {
+    private void checkTouches(GameSession session) {
         List<ServerPlayer> ghostPlayers = new ArrayList<>();
         Set<UUID> ghostIds = new HashSet<>(ghosts);
         for (UUID id : ghosts) {
@@ -113,7 +136,8 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
         Map<UUID, ServerPlayer> byGhost = new LinkedHashMap<>();
         for (ServerPlayer player : session.activePlayers()) {
             UUID id = player.getUUID();
-            if (ghostIds.contains(id) || frozen.containsKey(id) || player.level() != session.level) {
+            if (ghostIds.contains(id) || frozen.containsKey(id) || freeGrace.containsKey(id)
+                    || player.level() != session.level) {
                 continue;
             }
             for (ServerPlayer ghost : ghostPlayers) {
@@ -130,7 +154,7 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
         }
         Set<UUID> ready = touchTicks.update(contacts);
         if (ready.isEmpty()) {
-            return false;
+            return;
         }
         List<ServerPlayer> targets = new ArrayList<>();
         for (ServerPlayer player : session.activePlayers()) {
@@ -148,6 +172,9 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
             }
             ServerPlayer byGhostPlayer = byGhost.get(id);
             String ghostName = byGhostPlayer == null ? "?" : byGhostPlayer.getName().getString();
+            if (byGhostPlayer != null) {
+                captures.merge(byGhostPlayer.getUUID(), 1, Integer::sum);
+            }
             if (infection) {
                 ghosts.add(id);
                 session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.tag.infected",
@@ -159,15 +186,13 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
                 session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.tag.frozen",
                         ghostName, target.getName().getString(), freeRunnerCount(session)));
                 target.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.tag.frozen_hint",
-                        rescueRequired / 20));
+                        rescueRequired / 20.0));
             }
             touchTicks.remove(id);
             Vec3 pos = target.position();
             session.level.sendParticles(ParticleTypes.SNOWFLAKE,
                     pos.x, pos.y + 1.0, pos.z, 10, 0.3, 0.5, 0.3, 0.02);
         }
-        checkEnd(session);
-        return session.phase != SessionPhase.RUNNING;
     }
 
     /** 冻结者自行移动超限 → 淘汰（本局规则的移动惩罚） */
@@ -181,6 +206,12 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
             if (player == null) {
                 continue;
             }
+            // 外力位移（受击、液体、载具、传送跳变）不按自行移动淘汰，重新取锚点
+            if (player.hurtTime > 0 || player.isInWater() || player.isInLava()
+                    || player.isPassenger()) {
+                frozen.put(entry.getKey(), player.position());
+                continue;
+            }
             Vec3 anchor = entry.getValue();
             double dx = player.getX() - anchor.x;
             double dz = player.getZ() - anchor.z;
@@ -191,9 +222,6 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
         }
         if (!moved.isEmpty()) {
             session.eliminateBatch(moved, "carpetprimaryuan.fakegames.reason.frozen_moved");
-            if (session.phase == SessionPhase.RUNNING) {
-                checkEnd(session);
-            }
         }
     }
 
@@ -220,7 +248,8 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
                         || player.level() != session.level) {
                     continue;
                 }
-                if (player.distanceToSqr(frozenPlayer) <= TOUCH_DISTANCE * TOUCH_DISTANCE) {
+                if (player.distanceToSqr(frozenPlayer) <= TOUCH_DISTANCE * TOUCH_DISTANCE
+                        && player.hasLineOfSight(frozenPlayer)) {
                     contacts.add(rescuerId);
                 }
             }
@@ -230,13 +259,32 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
             SustainCounter counter = rescueCounters.computeIfAbsent(entry.getKey(),
                     ignored -> new SustainCounter(rescueRequired));
             Set<UUID> ready = counter.update(entry.getValue());
+            // 冻结者与救援者看到同一份进度，多人同时接触不叠加救援速度
+            if (!entry.getValue().isEmpty() && counter.count(entry.getKey()) > 0
+                    && session.phaseTicks % 10 == 0) {
+                Component progress = ServerI18n.tr("carpetprimaryuan.fakegames.tag.rescue_progress",
+                        Math.min(100, counter.count(entry.getKey()) * 100 / rescueRequired));
+                ServerPlayer frozenPlayer = session.player(entry.getKey());
+                if (frozenPlayer != null) {
+                    FakeGameEffects.actionbar(frozenPlayer, progress);
+                }
+                for (UUID rescuerId : entry.getValue()) {
+                    ServerPlayer rescuer = session.player(rescuerId);
+                    if (rescuer != null) {
+                        FakeGameEffects.actionbar(rescuer, progress);
+                    }
+                }
+            }
             if (!ready.isEmpty()) {
                 ServerPlayer frozenPlayer = session.player(entry.getKey());
                 frozen.remove(entry.getKey());
                 rescueCounters.remove(entry.getKey());
+                UUID rescuerId = ready.iterator().next();
+                rescues++;
+                freeGrace.put(entry.getKey(), RESCUE_GRACE_TICKS);
                 if (frozenPlayer != null) {
                     session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.tag.rescued",
-                            session.nameOf(ready.iterator().next()), frozenPlayer.getName().getString()));
+                            session.nameOf(rescuerId), frozenPlayer.getName().getString()));
                 }
             }
         }
@@ -253,7 +301,7 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
             } else if (frozen.containsKey(player.getUUID())) {
                 FakeGameEffects.actionbar(player, ServerI18n.tr(
                         "carpetprimaryuan.fakegames.tag.hud_frozen", seconds,
-                        rescueRequired / 20));
+                        rescueRequired / 20.0));
             } else {
                 FakeGameEffects.actionbar(player, ServerI18n.tr(
                         "carpetprimaryuan.fakegames.tag.hud_runner", seconds));
@@ -301,12 +349,27 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
     private void checkEnd(GameSession session) {
         if (infection) {
             if (freeRunnerCount(session) == 0) {
-                session.finishTeam(ghosts,
-                        ServerI18n.tr("carpetprimaryuan.fakegames.tag.ghosts_win"));
+                session.finishTeam(ghosts, withStats(
+                        ServerI18n.tr("carpetprimaryuan.fakegames.tag.ghosts_win")));
             }
         } else if (freeRunnerCount(session) == 0) {
-            session.finish(firstGhost, ServerI18n.tr("carpetprimaryuan.fakegames.tag.ghosts_win"));
+            if (firstGhost != null) {
+                session.finish(firstGhost, withStats(
+                        ServerI18n.tr("carpetprimaryuan.fakegames.tag.ghosts_win")));
+            } else {
+                session.finishTeam(ghosts, withStats(
+                        ServerI18n.tr("carpetprimaryuan.fakegames.tag.ghosts_win")));
+            }
         }
+    }
+
+    private Component withStats(Component base) {
+        int total = 0;
+        for (int value : captures.values()) {
+            total += value;
+        }
+        return base.copy().append(Component.literal("\n")).append(ServerI18n.tr(
+                "carpetprimaryuan.fakegames.tag.stats", total, rescues));
     }
 
     private void timeUp(GameSession session) {
@@ -321,7 +384,7 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
                 : (infection ? "carpetprimaryuan.fakegames.tag.survivors_win_inf"
                 : "carpetprimaryuan.fakegames.tag.survivors_win");
         if (survivors.isEmpty()) {
-            session.finishTeam(ghosts, ServerI18n.tr(key));
+            session.finishTeam(ghosts, withStats(ServerI18n.tr(key)));
         } else {
             List<UUID> winners = new ArrayList<>();
             for (ServerPlayer player : session.activePlayers()) {
@@ -329,16 +392,23 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
                     winners.add(player.getUUID());
                 }
             }
-            session.finishTeam(winners, ServerI18n.tr(key, String.join(", ", survivors)));
+            session.finishTeam(winners,
+                    withStats(ServerI18n.tr(key, String.join(", ", survivors))));
         }
     }
 
     @Override
     public void onPlayerLeave(GameSession session, UUID playerId, ServerPlayer player, boolean eliminated) {
         ghosts.remove(playerId);
+        if (playerId.equals(firstGhost)) {
+            // 首鬼离开后，胜利归属转给仍在场上的鬼；没有鬼时保持空，由 checkEnd 结算
+            firstGhost = ghosts.isEmpty() ? null : ghosts.get(0);
+        }
         frozen.remove(playerId);
         touchTicks.remove(playerId);
         rescueCounters.remove(playerId);
+        freeGrace.remove(playerId);
+        captures.remove(playerId);
         restoreGlow(playerId, player);
         if (session.phase != SessionPhase.RUNNING) {
             return;
@@ -369,6 +439,8 @@ public final class TagGame implements me.primaryuan.carpet.handler.fakegames.Gam
         frozen.clear();
         touchTicks.clear();
         rescueCounters.clear();
+        freeGrace.clear();
+        captures.clear();
         glowing.clear();
     }
 }

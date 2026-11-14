@@ -281,6 +281,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         ChatPunishmentManager.onServerLoaded(server);
         FakeGameSettings.onServerLoaded(server);
         FakeGameResults.onServerLoaded(server);
+        me.primaryuan.carpet.handler.fakegames.FakeGamePreferences.onServerLoaded(server);
         // SERVER 类规则钉值：晚于 carpet 读存档 carpet.conf，服务器值永远优先
         ServerRuleOverrides.apply(server);
     }
@@ -296,6 +297,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         ChatPunishmentManager.onServerClosed();
         FakeGameSettings.onServerClosed();
         FakeGameResults.onServerClosed();
+        me.primaryuan.carpet.handler.fakegames.FakeGamePreferences.onServerClosed();
         ServerRuleOverrides.onServerClosed();
         // 通用头颅：清理未完成的异步发放请求，不跨世界残留
         HeadCommand.onServerClosed();

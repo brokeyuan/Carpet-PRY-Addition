@@ -27,6 +27,19 @@ import java.util.UUID;
  */
 public interface GameLogic {
 
+    /** 准备阶段（创建/成员或设置变化）生成并校验场地数据；不得产生真实方块或伤害。 */
+    default void onPrepare(GameSession session) {
+    }
+
+    /** 准备/倒计时/开始共用的就绪检查；返回 null 表示可以开始。 */
+    default Component prepareIssue(GameSession session) {
+        return null;
+    }
+
+    /** 准备与倒计时期间的场地预览（起点、终点、等待区、靶区、占点等）。 */
+    default void renderPreview(GameSession session) {
+    }
+
     default void onStart(GameSession session) {
     }
 
@@ -41,6 +54,14 @@ public interface GameLogic {
 
     /** 玩家离开本局（虚拟淘汰或主动/客观退出）后的玩法侧清理；离线时 player 为 null。 */
     default void onPlayerLeave(GameSession session, UUID playerId, ServerPlayer player, boolean eliminated) {
+    }
+
+    /**
+     * 这次攻击是否属于本玩法的专用操作。只有返回 true 才由游戏接管输入；
+     * 普通玩法、已退出成员与不相关目标保持原版 PVP。
+     */
+    default boolean claimsAttack(GameSession session, ServerPlayer attacker, ServerPlayer victim) {
+        return false;
     }
 
     /** 有效攻击命中（游戏内玩家对玩家）。返回 true 表示玩法已处理并消费该次攻击。 */

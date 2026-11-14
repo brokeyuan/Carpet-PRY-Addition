@@ -46,35 +46,27 @@ public final class FakeGameBoundary {
     }
 
     private static void renderFor(GameSession session, ServerPlayer player) {
-        double cx = session.center.getX() + 0.5;
-        double cz = session.center.getZ() + 0.5;
-        double dx = player.getX() - cx;
-        double dz = player.getZ() - cz;
-        double distance = Math.sqrt(dx * dx + dz * dz);
-        double direction = distance < 0.01
-                ? Math.toRadians(player.getYRot() + 90.0)
-                : Math.atan2(dz, dx);
-
-        // 只绘制玩家附近约 1.5 弧度的一段弧，避免整圈广播；半径越大弧段越长，但采样间距固定
-        double halfArc = Math.min(Math.PI, 18.0 / Math.max(8.0, session.radius));
-        double spacing = 2.0;
-        double step = spacing / Math.max(8.0, session.radius);
+        if (!session.area.finite()) {
+            return;
+        }
         double baseY = clamp(player.getY() - 0.5, session.minY, session.maxY);
         double topY = Math.min(session.maxY, baseY + 3.0);
-
-        for (double angle = direction - halfArc; angle <= direction + halfArc; angle += step) {
-            double x = cx + session.radius * Math.cos(angle);
-            double z = cz + session.radius * Math.sin(angle);
-            send(player, ParticleTypes.END_ROD, x, baseY, z, 1, 0.02, 0.02, 0.02, 0.0);
-            send(player, ParticleTypes.HAPPY_VILLAGER, x, topY, z, 1, 0.05, 0.05, 0.05, 0.0);
-            if (player.tickCount % 4 == 0) {
-                send(player, ParticleTypes.END_ROD, x, (baseY + topY) * 0.5, z,
-                        1, 0.02, 0.3, 0.02, 0.0);
-            }
+        if (session.area.shape() == GameArea.Shape.RECT) {
+            renderRectEdge(session, player, baseY, topY);
+        } else {
+            renderCircleArc(session, player, baseY, topY);
         }
 
         // 垂直高度范围（仅飞行类玩法）：接近上下限时各画一条弧，明确显示判定高度
         if (session.checkHeight) {
+            double cx = session.center.getX() + 0.5;
+            double cz = session.center.getZ() + 0.5;
+            double dx = player.getX() - cx;
+            double dz = player.getZ() - cz;
+            double direction = dx * dx + dz * dz < 0.0001
+                    ? Math.toRadians(player.getYRot() + 90.0) : Math.atan2(dz, dx);
+            double halfArc = Math.min(Math.PI, 18.0 / Math.max(8.0, session.radius));
+            double step = 2.0 / Math.max(8.0, session.radius);
             if (player.getY() - session.minY < 6) {
                 drawLevelArc(session, player, direction, halfArc, step, session.minY, ParticleTypes.FLAME);
             }
@@ -88,6 +80,79 @@ public final class FakeGameBoundary {
             send(player, ParticleTypes.ANGRY_VILLAGER, player.getX(), player.getY() + 0.2,
                     player.getZ(), 2, 0.3, 0.1, 0.3, 0.0);
         }
+    }
+
+    private static void renderCircleArc(GameSession session, ServerPlayer player,
+                                        double baseY, double topY) {
+        double cx = session.area.centerX();
+        double cz = session.area.centerZ();
+        double dx = player.getX() - cx;
+        double dz = player.getZ() - cz;
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        double direction = distance < 0.01
+                ? Math.toRadians(player.getYRot() + 90.0)
+                : Math.atan2(dz, dx);
+
+        // 只绘制玩家附近约 1.5 弧度的一段弧，避免整圈广播；半径越大弧段越长，但采样间距固定
+        double halfArc = Math.min(Math.PI, 18.0 / Math.max(8.0, session.area.radius()));
+        double step = 2.0 / Math.max(8.0, session.area.radius());
+
+        for (double angle = direction - halfArc; angle <= direction + halfArc; angle += step) {
+            double x = cx + session.area.radius() * Math.cos(angle);
+            double z = cz + session.area.radius() * Math.sin(angle);
+            send(player, ParticleTypes.END_ROD, x, baseY, z, 1, 0.02, 0.02, 0.02, 0.0);
+            send(player, ParticleTypes.HAPPY_VILLAGER, x, topY, z, 1, 0.05, 0.05, 0.05, 0.0);
+            if (player.tickCount % 4 == 0) {
+                send(player, ParticleTypes.END_ROD, x, (baseY + topY) * 0.5, z,
+                        1, 0.02, 0.3, 0.02, 0.0);
+            }
+        }
+    }
+
+    /** 矩形场地：只绘制离玩家最近的一条边，长度受预算限制。 */
+    private static void renderRectEdge(GameSession session, ServerPlayer player,
+                                       double baseY, double topY) {
+        GameArea area = session.area;
+        double minX = area.minX();
+        double maxX = area.maxX() + 1.0;
+        double minZ = area.minZ();
+        double maxZ = area.maxZ() + 1.0;
+        double x = player.getX();
+        double z = player.getZ();
+        double[][] edges = {
+                {x, minZ, maxX - minX, 1}, {x, maxZ, maxX - minX, 1},
+                {minX, z, 1, maxZ - minZ}, {maxX, z, 1, maxZ - minZ}
+        };
+        double best = Double.MAX_VALUE;
+        int bestEdge = 0;
+        double[] distances = {Math.abs(z - minZ), Math.abs(z - maxZ),
+                Math.abs(x - minX), Math.abs(x - maxX)};
+        for (int i = 0; i < distances.length; i++) {
+            if (distances[i] < best) {
+                best = distances[i];
+                bestEdge = i;
+            }
+        }
+        double startX = Math.max(minX, Math.min(maxX, x - 18.0));
+        double endX = Math.max(minX, Math.min(maxX, x + 18.0));
+        double startZ = Math.max(minZ, Math.min(maxZ, z - 18.0));
+        double endZ = Math.max(minZ, Math.min(maxZ, z + 18.0));
+        if (bestEdge < 2) {
+            double edgeZ = bestEdge == 0 ? minZ : maxZ;
+            for (double px = startX; px <= endX; px += 2.0) {
+                levelColumn(player, px, baseY, edgeZ, topY);
+            }
+        } else {
+            double edgeX = bestEdge == 2 ? minX : maxX;
+            for (double pz = startZ; pz <= endZ; pz += 2.0) {
+                levelColumn(player, edgeX, baseY, pz, topY);
+            }
+        }
+    }
+
+    private static void levelColumn(ServerPlayer player, double x, double baseY, double z, double topY) {
+        send(player, ParticleTypes.END_ROD, x, baseY, z, 1, 0.02, 0.02, 0.02, 0.0);
+        send(player, ParticleTypes.HAPPY_VILLAGER, x, topY, z, 1, 0.05, 0.05, 0.05, 0.0);
     }
 
     private static void drawLevelArc(GameSession session, ServerPlayer player, double direction,

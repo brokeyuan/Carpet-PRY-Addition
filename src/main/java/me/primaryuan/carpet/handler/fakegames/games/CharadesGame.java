@@ -1,10 +1,12 @@
 package me.primaryuan.carpet.handler.fakegames.games;
 
-import me.primaryuan.carpet.handler.fakegames.GameSession;
+import me.primaryuan.carpet.handler.fakegames.FakeGameUi;
 import me.primaryuan.carpet.handler.fakegames.GameMember;
+import me.primaryuan.carpet.handler.fakegames.GameSession;
 import me.primaryuan.carpet.handler.fakegames.MemberState;
 import me.primaryuan.carpet.handler.fakegames.SessionPhase;
 import me.primaryuan.carpet.i18n.ServerI18n;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -17,11 +19,15 @@ import java.util.UUID;
  * 你演我猜：内置双语题库，每轮随机一名表演者私发题目，表演者用原版动作
  * 表达，其他参与者用 /fg guess &lt;词&gt; 提交猜测（只处理参与者的明确猜测，
  * 不拦截公共聊天）。首位猜对者 +1 分并提前结束本轮，轮空则公布答案。
- * 默认 8 轮，表演者按成员顺序轮换，最终按积分结算。
+ * 表演者按成员顺序轮换，实际轮数按人数取整保证每人机会相同，最终按真实积分结算。
  */
 public final class CharadesGame implements me.primaryuan.carpet.handler.fakegames.GameLogic {
 
-    private record Word(String zh, String en) {}
+    private record Word(String zh, String en, List<String> aliases) {
+        Word(String zh, String en) {
+            this(zh, en, List.of());
+        }
+    }
 
     /** 内置题库：日常事物，zh 为主答案、en 为可接受别名 */
     private static final Word[] WORDS = {
@@ -45,17 +51,28 @@ public final class CharadesGame implements me.primaryuan.carpet.handler.fakegame
     private int totalRounds = 8;
 
     private final List<UUID> performers = new ArrayList<>();
+    private int performerCursor;
     private int round;
     private int roundLeft;
     private Word current;
     private UUID performer;
+    private boolean roundClosed;
+    /** 上一轮结束所在的 tick；同 tick 迟到的猜题输入不能作用于新轮 */
+    private int roundEndedTick = -1;
 
     @Override
     public void onStart(GameSession session) {
         round = 0;
-        totalRounds = Math.max(1, session.intOption("rounds", 8));
+        performerCursor = 0;
+        int configured = Math.max(1, session.intOption("rounds", 8));
         performers.clear();
         performers.addAll(activePerformers(session.allMembers()));
+        // 每人表演机会相同：轮数向上取整到人数的整数倍
+        int players = Math.max(2, performers.size());
+        totalRounds = Math.max(configured, players);
+        if (totalRounds % players != 0) {
+            totalRounds += players - totalRounds % players;
+        }
         session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.charades.start",
                 totalRounds));
         nextRound(session);
@@ -73,30 +90,52 @@ public final class CharadesGame implements me.primaryuan.carpet.handler.fakegame
     }
 
     private void nextRound(GameSession session) {
-        // 防御性过滤：等待期/运行期退出的成员、以及当前不在线的成员都不再表演
         performers.removeIf(id -> {
             GameMember member = session.member(id);
             return member == null || member.state != MemberState.ACTIVE || session.player(id) == null;
         });
         if (phaseNotRunning(session) || round >= totalRounds
                 || performers.size() < 2 || session.activeCount() < 2) {
-            session.finish(null);
+            session.finishTop(null);
             return;
         }
         round++;
         roundLeft = ROUND_TICKS;
-        performer = performers.get((round - 1) % performers.size());
-        Word[] pool = WORDS;
-        current = pool[session.level.getRandom().nextInt(pool.length)];
+        roundClosed = false;
+        performer = performers.get(performerCursor % performers.size());
+        performerCursor = (performerCursor + 1) % performers.size();
+        current = WORDS[session.level.getRandom().nextInt(WORDS.length)];
         ServerPlayer performerPlayer = session.player(performer);
         session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.charades.round",
                 round, totalRounds,
                 performerPlayer == null ? "?" : performerPlayer.getName().getString()));
-        if (performerPlayer != null) {
-            performerPlayer.sendSystemMessage(ServerI18n.tr(
-                    "carpetprimaryuan.fakegames.charades.you_perform",
-                    current.zh, current.en));
+        sendWord(session, performerPlayer);
+    }
+
+    private void sendWord(GameSession session, ServerPlayer performerPlayer) {
+        if (performerPlayer == null || current == null) {
+            return;
         }
+        performerPlayer.sendSystemMessage(FakeGameUi.line(
+                ServerI18n.tr("carpetprimaryuan.fakegames.charades.you_perform",
+                        current.zh, current.en),
+                Component.literal(" "),
+                FakeGameUi.button(tr("charades.review"), "/fakegame word " + session.id,
+                        tr("charades.review_hover"), ChatFormatting.AQUA)));
+    }
+
+    private static String tr(String key) {
+        return ServerI18n.tr("carpetprimaryuan.fakegames." + key).getString();
+    }
+
+    /** 表演者用 [回看] 重新查看本轮题目；旧轮次按钮不会命中新题。 */
+    public boolean showWord(GameSession session, ServerPlayer player, String sessionId) {
+        if (phaseNotRunning(session) || !session.id.equals(sessionId)
+                || !player.getUUID().equals(performer)) {
+            return false;
+        }
+        sendWord(session, player);
+        return true;
     }
 
     private static boolean phaseNotRunning(GameSession session) {
@@ -114,7 +153,8 @@ public final class CharadesGame implements me.primaryuan.carpet.handler.fakegame
         }
         if (roundLeft % 20 == 0) {
             session.actionbarActive(ServerI18n.tr(
-                    "carpetprimaryuan.fakegames.charades.hud", roundLeft / 20));
+                    "carpetprimaryuan.fakegames.charades.hud", round, totalRounds,
+                    roundLeft / 20, session.nameOf(performer)));
         }
     }
 
@@ -135,12 +175,20 @@ public final class CharadesGame implements me.primaryuan.carpet.handler.fakegame
                     "carpetprimaryuan.fakegames.charades.performer_no_guess"));
             return true;
         }
+        if (roundClosed || roundEndedTick == session.phaseTicks) {
+            // 本轮已有首位正确答案，旧猜题输入不能作用到下一轮
+            guesser.sendSystemMessage(ServerI18n.tr(
+                    "carpetprimaryuan.fakegames.charades.round_closed"));
+            return true;
+        }
         if (!matches(message)) {
             // 错误猜测只反馈本人，不广播刷屏
             guesser.sendSystemMessage(ServerI18n.tr(
                     "carpetprimaryuan.fakegames.charades.wrong"));
             return true;
         }
+        roundClosed = true;
+        roundEndedTick = session.phaseTicks;
         member.score++;
         session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.charades.correct",
                 guesser.getName().getString(), current.zh));
@@ -148,14 +196,26 @@ public final class CharadesGame implements me.primaryuan.carpet.handler.fakegame
         return true;
     }
 
-    /** 词匹配纯判定：trim + 小写归一后与中/英文答案比对（供单测复用） */
+    /** 词匹配纯判定：trim + 小写归一后与中/英文答案及登记别名比对（供单测复用） */
     static boolean wordMatches(String input, String zh, String en) {
+        return wordMatches(input, zh, en, List.of());
+    }
+
+    static boolean wordMatches(String input, String zh, String en, List<String> aliases) {
         String normalized = input.trim().toLowerCase(Locale.ROOT);
-        return normalized.equals(zh) || normalized.equals(en.toLowerCase(Locale.ROOT));
+        if (normalized.equals(zh) || normalized.equals(en.toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        for (String alias : aliases) {
+            if (normalized.equals(alias.trim().toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean matches(String message) {
-        return wordMatches(message, current.zh, current.en);
+        return wordMatches(message, current.zh, current.en, current.aliases);
     }
 
     @Override
@@ -164,9 +224,9 @@ public final class CharadesGame implements me.primaryuan.carpet.handler.fakegame
         if (session.phase != SessionPhase.RUNNING) {
             return;
         }
-        // 活跃人数不足两人时无法继续猜词，直接结束
-        if (session.activeCount() < 2) {
-            session.finish(null);
+        // 活跃人数不足两人时无法继续猜词，直接按积分结算
+        if (session.activeCount() < 2 || performers.size() < 2) {
+            session.finishTop(null);
             return;
         }
         // 表演者离开：公布答案并立即换人开新一轮

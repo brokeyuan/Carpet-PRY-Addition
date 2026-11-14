@@ -7,6 +7,8 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.handler.fakegames.FakeGameManager;
+import me.primaryuan.carpet.handler.fakegames.FakeGamePermissions;
+import me.primaryuan.carpet.handler.fakegames.FakeGamePreferences;
 import me.primaryuan.carpet.handler.fakegames.FakeGameResults;
 import me.primaryuan.carpet.handler.fakegames.FakeGameSettings;
 import me.primaryuan.carpet.handler.fakegames.FakeGameUi;
@@ -25,12 +27,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
- * /fakegame 与 /fg：假游戏统一入口。主面板、游戏列表、详情、准备、管理全部为
+ * /fakegame 与 /fg：假游戏统一入口。主面板、游戏列表、参数页、准备、管理全部为
  * 可点击聊天面板；每个按钮携带场次 ID，旧邀请/旧按钮不会误操作下一局。
  */
 public final class FgCommand {
@@ -50,12 +55,14 @@ public final class FgCommand {
             (context, builder) -> {
                 GameSession session = currentSession(context, "session");
                 if (session != null) {
-                    for (GameType.Setting setting : session.type.settings()) {
+                    for (GameType.Setting setting : session.type.visibleSettings(session.option("mode"))) {
                         builder.suggest(setting.key());
                     }
                 }
                 return builder.buildFuture();
             };
+    private static final Map<String, Long> LAST_INVITE = new LinkedHashMap<>();
+    private static final long INVITE_COOLDOWN_MS = 3000L;
 
     private FgCommand() {}
 
@@ -90,6 +97,10 @@ public final class FgCommand {
                 .then(withSession(Commands.literal("cancel"), FgCommand::executeCancel))
                 .then(withSession(Commands.literal("stop"), FgCommand::executeCancel))
                 .then(withSession(Commands.literal("status"), FgCommand::executeStatus))
+                .then(withSession(Commands.literal("again"), FgCommand::executeAgain))
+                .then(Commands.literal("results")
+                        .then(Commands.argument("session", StringArgumentType.word())
+                                .executes(FgCommand::executeResults)))
                 .then(Commands.literal("invite")
                         .executes(FgCommand::executeInvite)
                         .then(Commands.argument("session", StringArgumentType.word())
@@ -102,6 +113,21 @@ public final class FgCommand {
                                         .suggests(SETTING_SUGGESTIONS)
                                         .then(Commands.argument("value", StringArgumentType.word())
                                                 .executes(FgCommand::executeSet)))))
+                .then(Commands.literal("savedefault")
+                        .then(Commands.argument("session", StringArgumentType.word())
+                                .suggests(SESSION_SUGGESTIONS)
+                                .executes(FgCommand::executeSaveDefault)))
+                .then(Commands.literal("prefs")
+                        .then(Commands.argument("game", StringArgumentType.word())
+                                .suggests(GAME_SUGGESTIONS)
+                                .then(Commands.argument("key", StringArgumentType.word())
+                                        .suggests(SETTING_SUGGESTIONS)
+                                        .then(Commands.argument("value", StringArgumentType.word())
+                                                .executes(FgCommand::executePrefs)))))
+                .then(Commands.literal("word")
+                        .then(Commands.argument("session", StringArgumentType.word())
+                                .suggests(SESSION_SUGGESTIONS)
+                                .executes(FgCommand::executeWord)))
                 .then(Commands.literal("guess")
                         .then(Commands.argument("word", StringArgumentType.greedyString())
                                 .executes(FgCommand::executeGuess)))
@@ -128,12 +154,38 @@ public final class FgCommand {
                         .then(Commands.literal("boundary")
                                 .then(Commands.argument("ticks", IntegerArgumentType.integer(4, 40))
                                         .executes(FgCommand::executeAdminBoundary)))
-                        .then(Commands.literal("preset")
-                                .then(Commands.argument("name", StringArgumentType.word())
-                                        .then(Commands.argument("radius", IntegerArgumentType.integer(8, 128))
-                                                .then(Commands.argument("minY", IntegerArgumentType.integer(-64, 0))
-                                                        .then(Commands.argument("maxY", IntegerArgumentType.integer(1, 128))
-                                                                .executes(FgCommand::executeAdminPreset)))))));
+                        .then(Commands.literal("access")
+                                .then(Commands.argument("action", StringArgumentType.word())
+                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
+                                                List.of("create", "adjust", "start"), b))
+                                        .then(Commands.argument("value", StringArgumentType.word())
+                                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
+                                                        List.of("all", "members", "host", "admin"), b))
+                                                .executes(FgCommand::executeAdminAccess))))
+                        .then(Commands.literal("takeover")
+                                .then(Commands.argument("action", StringArgumentType.word())
+                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
+                                                List.of("create", "adjust", "start"), b))
+                                        .then(Commands.argument("value", StringArgumentType.word())
+                                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
+                                                        List.of("on", "off"), b))
+                                                .executes(FgCommand::executeAdminTakeover))))
+                        .then(adminPresetNode()));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> adminPresetNode() {
+        return Commands.literal("preset")
+                .then(Commands.argument("name", StringArgumentType.word())
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(8, 128))
+                                .then(Commands.argument("minY", IntegerArgumentType.integer(-64, 0))
+                                        .then(Commands.argument("maxY", IntegerArgumentType.integer(1, 128))
+                                                .executes(FgCommand::executeAdminPreset)
+                                                .then(Commands.literal("rect")
+                                                        .then(Commands.argument("width",
+                                                                        IntegerArgumentType.integer(2, 256))
+                                                                .then(Commands.argument("length",
+                                                                                IntegerArgumentType.integer(2, 256))
+                                                                        .executes(FgCommand::executeAdminPresetRect))))))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> withSession(
@@ -171,25 +223,28 @@ public final class FgCommand {
         return 1;
     }
 
+    /** 游戏按钮连续排列，由原版客户端按宽度自动折行。 */
     private static int executeList(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         source.sendSystemMessage(Component.literal("§6§l" + tr("list.title")));
+        MutableComponent line = Component.literal("");
         for (GameType type : GameType.values()) {
             String unavailable = type.unavailableKey();
-            MutableComponent line = Component.literal("§e" + ServerI18n.tr(type.nameKey()).getString())
-                    .append(Component.literal(" §7(" + type.minPlayers + "-" + type.maxPlayers + "人) "));
+            String hover = ServerI18n.tr(type.descKey()).getString()
+                    + "\n§7" + tr("info.players") + " " + type.minPlayers + "-" + type.maxPlayers
+                    + "\n§7" + tr("info.win") + " " + ServerI18n.tr(type.winKey()).getString();
             if (unavailable != null) {
-                line.append(Component.literal("§c[" + tr("list.unavailable") + "] "));
+                hover += "\n§c" + ServerI18n.tr(unavailable).getString();
             }
-            line.append(ServerI18n.tr(type.descKey()));
-            line.append(Component.literal(" "));
-            line.append(FakeGameUi.button(tr("list.detail"), "/fakegame info " + type.id,
-                    tr("list.detail_hover")));
-            source.sendSystemMessage(line);
+            line.append(FakeGameUi.button(ServerI18n.tr(type.nameKey()).getString(),
+                    "/fakegame info " + type.id, hover,
+                    unavailable == null ? ChatFormatting.GREEN : ChatFormatting.DARK_GRAY));
         }
+        source.sendSystemMessage(line);
         return GameType.values().length;
     }
 
+    /** 参数页：只显示当前模式适用的设置，值本地化，点击循环切换并记忆个人默认。 */
     private static int executeInfo(CommandContext<CommandSourceStack> context) {
         GameType type = GameType.byId(StringArgumentType.getString(context, "game").toLowerCase(Locale.ROOT));
         CommandSourceStack source = context.getSource();
@@ -209,10 +264,26 @@ public final class FgCommand {
             source.sendSystemMessage(Component.literal("§c" + tr("info.unavailable") + "："
                     + ServerI18n.tr(type.unavailableKey()).getString()));
         }
+        Map<String, String> personal = source.getEntity() instanceof ServerPlayer player
+                ? FakeGamePreferences.load(player.getUUID(), type) : Map.of();
+        String mode = personal.getOrDefault("mode", defaultFor(type, "mode"));
         source.sendSystemMessage(Component.literal("§7" + tr("info.settings") + "："));
-        for (GameType.Setting setting : type.settings()) {
-            source.sendSystemMessage(Component.literal("  §8- §f" + ServerI18n.tr(setting.labelKey()).getString()
-                    + " §7= §e" + setting.def()));
+        for (GameType.Setting setting : type.visibleSettings(mode)) {
+            String value = personal.getOrDefault(setting.key(), setting.def());
+            MutableComponent line = Component.literal("  §8- §f"
+                    + ServerI18n.tr(setting.labelKey()).getString()
+                    + " §7= §e" + settingValueLabel(setting, value) + " ");
+            String next = nextChoice(setting, value);
+            line.append(FakeGameUi.button(tr("info.change"),
+                    "/fakegame prefs " + type.id + " " + setting.key() + " " + next,
+                    tr("info.change_hover"), ChatFormatting.AQUA));
+            if (setting.numeric()) {
+                line.append(Component.literal(" "));
+                line.append(FakeGameUi.suggest(tr("info.custom"),
+                        "/fakegame prefs " + type.id + " " + setting.key() + " ",
+                        tr("info.custom_hover"), ChatFormatting.YELLOW));
+            }
+            source.sendSystemMessage(line);
         }
         if (type.unavailableKey() == null) {
             source.sendSystemMessage(FakeGameUi.line(
@@ -223,6 +294,15 @@ public final class FgCommand {
                             tr("info.create_preset_hover"), ChatFormatting.AQUA)));
         }
         return 1;
+    }
+
+    private static String defaultFor(GameType type, String key) {
+        for (GameType.Setting setting : type.settings()) {
+            if (setting.key().equals(key)) {
+                return setting.def();
+            }
+        }
+        return "";
     }
 
     private static int executeCreate(CommandContext<CommandSourceStack> context, String preset) {
@@ -240,13 +320,26 @@ public final class FgCommand {
             player.sendSystemMessage(ServerI18n.tr(type.unavailableKey()));
             return 0;
         }
+        if (!FakeGamePermissions.allowed(FakeGamePermissions.Action.CREATE, player, null,
+                hasLevel2(context.getSource()))) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.permission.denied",
+                    tr("permission.create")));
+            return 0;
+        }
+        if (preset != null && FakeGameSettings.namedPreset(preset) == null) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.unknown_preset",
+                    preset, String.join(", ", FakeGameSettings.presetNames())));
+            return 0;
+        }
         GameSession existing = FakeGameManager.get().current();
         if (existing != null && existing.phase != SessionPhase.FINISHED) {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.already_running",
                     ServerI18n.tr(existing.type.nameKey()).getString()));
             return 0;
         }
-        GameSession session = FakeGameManager.get().start(player, type, preset, null);
+        Map<String, String> initial = new LinkedHashMap<>(
+                FakeGamePreferences.load(player.getUUID(), type));
+        GameSession session = FakeGameManager.get().start(player, type, preset, initial);
         if (session == null) {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.start_denied"));
             return 0;
@@ -254,7 +347,7 @@ public final class FgCommand {
         player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.started_self",
                 ServerI18n.tr(type.nameKey()).getString(), session.id));
         inviteNearby(session, player);
-        sendPrepare(session, player, hasLevel2(context.getSource()));
+        sendPrepare(session, player, context.getSource());
         return 1;
     }
 
@@ -263,7 +356,8 @@ public final class FgCommand {
             if (target.getUUID().equals(host.getUUID()) || target.level() != session.level) {
                 continue;
             }
-            if (target.distanceToSqr(host) > (double) session.radius * session.radius) {
+            if (session.area.finite()
+                    && target.distanceToSqr(host) > (double) session.radius * session.radius) {
                 continue;
             }
             target.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.invite_message",
@@ -303,7 +397,7 @@ public final class FgCommand {
         }
         player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.joined",
                 ServerI18n.tr(session.type.nameKey()).getString()));
-        sendPrepare(session, player, hasLevel2(context.getSource()));
+        sendPrepare(session, player, context.getSource());
         return 1;
     }
 
@@ -317,9 +411,19 @@ public final class FgCommand {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.stale_session"));
             return 0;
         }
-        String error = FakeGameManager.get().begin(session.id, player, hasLevel2(context.getSource()));
+        if (!FakeGamePermissions.allowed(FakeGamePermissions.Action.START, player, session,
+                hasLevel2(context.getSource()))) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.permission.denied",
+                    tr("permission.start")));
+            return 0;
+        }
+        String error = FakeGameManager.get().begin(session.id, player, true);
         if (error != null) {
-            player.sendSystemMessage(errorMessage(error));
+            if ("not_ready".equals(error) && session.lastStartIssue != null) {
+                player.sendSystemMessage(session.lastStartIssue);
+            } else {
+                player.sendSystemMessage(errorMessage(error));
+            }
             return 0;
         }
         return 1;
@@ -335,8 +439,13 @@ public final class FgCommand {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.stale_session"));
             return 0;
         }
-        if (!FakeGameManager.get().cancel(session.id, player,
-                hasLevel2(context.getSource()), "cancel_stop")) {
+        if (!FakeGamePermissions.allowed(FakeGamePermissions.Action.ADJUST, player, session,
+                hasLevel2(context.getSource()))) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.permission.denied",
+                    tr("permission.cancel")));
+            return 0;
+        }
+        if (!FakeGameManager.get().cancel(session.id, player, true, "cancel_stop")) {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.stop_denied"));
             return 0;
         }
@@ -376,6 +485,23 @@ public final class FgCommand {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.join_too_late"));
             return 0;
         }
+        GameMember member = session.member(player.getUUID());
+        boolean admin = hasLevel2(context.getSource());
+        if (!admin && (member == null || member.state != MemberState.ACTIVE)) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.invite_denied"));
+            return 0;
+        }
+        String key = session.id + "|" + player.getUUID();
+        long now = System.currentTimeMillis();
+        Long last = LAST_INVITE.get(key);
+        if (last != null && now - last < INVITE_COOLDOWN_MS) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.invite_cooldown"));
+            return 0;
+        }
+        if (LAST_INVITE.size() > 256) {
+            LAST_INVITE.clear();
+        }
+        LAST_INVITE.put(key, now);
         inviteNearby(session, player);
         player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.invite_sent"));
         return 1;
@@ -390,6 +516,85 @@ public final class FgCommand {
         }
         sendStatus(session, source);
         return 1;
+    }
+
+    private static int executeAgain(CommandContext<CommandSourceStack> context) {
+        ServerPlayer player = CommandSupport.requirePlayer(context);
+        if (player == null) {
+            return 0;
+        }
+        String sessionId;
+        try {
+            sessionId = StringArgumentType.getString(context, "session");
+        } catch (IllegalArgumentException e) {
+            GameSession current = currentSession(context, "session");
+            sessionId = current == null ? "" : current.id;
+        }
+        String result = FakeGameManager.get().again(sessionId, player);
+        switch (result) {
+            case "created" -> {
+                GameSession session = FakeGameManager.get().current();
+                if (session != null) {
+                    player.sendSystemMessage(ServerI18n.tr(
+                            "carpetprimaryuan.fakegames.again_created", session.id));
+                    sendPrepare(session, player, context.getSource());
+                }
+            }
+            case "joined" -> {
+                GameSession session = FakeGameManager.get().current();
+                if (session != null) {
+                    player.sendSystemMessage(ServerI18n.tr(
+                            "carpetprimaryuan.fakegames.joined",
+                            ServerI18n.tr(session.type.nameKey()).getString()));
+                    sendPrepare(session, player, context.getSource());
+                }
+            }
+            case "stale_session" -> player.sendSystemMessage(
+                    ServerI18n.tr("carpetprimaryuan.fakegames.stale_session"));
+            default -> player.sendSystemMessage(
+                    ServerI18n.tr("carpetprimaryuan.fakegames.again_denied"));
+        }
+        return 1;
+    }
+
+    /** 成绩面板：读取最近一局的冻结快照，退出后仍可查看。 */
+    private static int executeResults(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        String sessionId = StringArgumentType.getString(context, "session");
+        FakeGameManager.Resume resume = FakeGameManager.get().resume(sessionId);
+        if (resume == null) {
+            source.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.stale_session"));
+            return 0;
+        }
+        source.sendSystemMessage(FakeGameUi.separator());
+        source.sendSystemMessage(Component.literal("§6§l"
+                + ServerI18n.tr(resume.type().nameKey()).getString() + " §8#" + resume.sessionId()));
+        if (resume.cancelled()) {
+            source.sendSystemMessage(ServerI18n.tr(
+                    "carpetprimaryuan.fakegames.results.cancelled"));
+        } else if (resume.draw()) {
+            source.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.results.draw"));
+        } else {
+            List<String> names = new ArrayList<>();
+            for (var id : resume.winners()) {
+                names.add(ServerI18n.tr("carpetprimaryuan.fakegames.results.winner",
+                        shortName(resume, id)).getString());
+            }
+            source.sendSystemMessage(Component.literal("§e" + String.join(" §7/ §e", names)));
+        }
+        List<Map.Entry<java.util.UUID, Integer>> scores = new ArrayList<>(resume.scores().entrySet());
+        scores.sort(Map.Entry.<java.util.UUID, Integer>comparingByValue().reversed());
+        for (Map.Entry<java.util.UUID, Integer> entry : scores) {
+            boolean winner = resume.winners().contains(entry.getKey());
+            source.sendSystemMessage(Component.literal((winner ? "§a★ " : "§8- ")
+                    + shortName(resume, entry.getKey()) + " §7: §e" + entry.getValue()));
+        }
+        source.sendSystemMessage(FakeGameUi.separator());
+        return 1;
+    }
+
+    private static String shortName(FakeGameManager.Resume resume, java.util.UUID id) {
+        return resume.names().getOrDefault(id, id.toString().substring(0, 8));
     }
 
     private static void sendStatus(GameSession session, CommandSourceStack source) {
@@ -440,7 +645,7 @@ public final class FgCommand {
         }
     }
 
-    private static void sendPrepare(GameSession session, ServerPlayer player, boolean admin) {
+    private static void sendPrepare(GameSession session, ServerPlayer player, CommandSourceStack source) {
         player.sendSystemMessage(FakeGameUi.separator());
         player.sendSystemMessage(Component.literal("§6§l" + tr("prepare.title") + " §8#" + session.id));
         player.sendSystemMessage(Component.literal("§7" + tr("prepare.game") + " §e"
@@ -470,6 +675,9 @@ public final class FgCommand {
                 FakeGameUi.button(tr("prepare.invite"), "/fakegame invite " + session.id,
                         tr("prepare.invite_hover"), ChatFormatting.AQUA),
                 Component.literal("  "),
+                FakeGameUi.button(tr("prepare.savedefault"), "/fakegame savedefault " + session.id,
+                        tr("prepare.savedefault_hover"), ChatFormatting.LIGHT_PURPLE),
+                Component.literal("  "),
                 FakeGameUi.button(tr("prepare.leave"), "/fakegame leave " + session.id,
                         tr("prepare.leave_hover"), ChatFormatting.YELLOW),
                 Component.literal("  "),
@@ -487,18 +695,26 @@ public final class FgCommand {
     }
 
     private static void sendSettings(GameSession session, java.util.function.Consumer<Component> sink) {
-        if (session.type.settings().isEmpty()) {
+        List<GameType.Setting> settings = session.type.visibleSettings(session.option("mode"));
+        if (settings.isEmpty()) {
             return;
         }
         sink.accept(Component.literal("§7" + tr("prepare.settings") + "："));
-        for (GameType.Setting setting : session.type.settings()) {
+        for (GameType.Setting setting : settings) {
             String value = session.options.get(setting.key());
-            MutableComponent line = Component.literal("  §8- §f" + ServerI18n.tr(setting.labelKey()).getString()
-                    + " §7= §e" + value + " ");
+            MutableComponent line = Component.literal("  §8- §f"
+                    + ServerI18n.tr(setting.labelKey()).getString()
+                    + " §7= §e" + settingValueLabel(setting, value) + " ");
             String next = nextChoice(setting, value);
             line.append(FakeGameUi.suggest(tr("prepare.change"),
                     "/fakegame set " + session.id + " " + setting.key() + " " + next,
                     tr("prepare.change_hover") + " " + setting.choices(), ChatFormatting.AQUA));
+            if (setting.numeric()) {
+                line.append(Component.literal(" "));
+                line.append(FakeGameUi.suggest(tr("prepare.custom"),
+                        "/fakegame set " + session.id + " " + setting.key() + " ",
+                        tr("prepare.custom_hover"), ChatFormatting.YELLOW));
+            }
             sink.accept(line);
         }
     }
@@ -511,7 +727,13 @@ public final class FgCommand {
         return setting.choices().get((index + 1) % setting.choices().size());
     }
 
-    // ==================== 设置 / 猜词 / 终点 ====================
+    private static String settingValueLabel(GameType.Setting setting, String value) {
+        String key = "carpetprimaryuan.fakegames.setting." + setting.key() + "." + value;
+        String translated = ServerI18n.tr(key).getString();
+        return translated.equals(key) ? value : translated;
+    }
+
+    // ==================== 设置 / 个人配置 ====================
 
     private static int executeSet(CommandContext<CommandSourceStack> context) {
         ServerPlayer player = CommandSupport.requirePlayer(context);
@@ -524,17 +746,81 @@ public final class FgCommand {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.stale_session"));
             return 0;
         }
+        if (!FakeGamePermissions.allowed(FakeGamePermissions.Action.ADJUST, player, session,
+                hasLevel2(context.getSource()))) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.permission.denied",
+                    tr("permission.adjust")));
+            return 0;
+        }
         String key = StringArgumentType.getString(context, "key");
         String value = StringArgumentType.getString(context, "value");
-        if (!FakeGameManager.get().setOption(sessionId, player,
-                hasLevel2(context.getSource()), key, value)) {
+        if (!FakeGameManager.get().setOption(sessionId, player, true, key, value)) {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.setting_rejected"));
             return 0;
         }
+        // 修改本局快照的同时记忆个人默认；不影响其他玩家
+        FakeGamePreferences.remember(player.getUUID(), session.type, key, value);
         player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.setting_changed",
-                tr("setting." + key), value));
+                ServerI18n.tr("carpetprimaryuan.fakegames.setting." + key).getString(),
+                settingValueLabel(settingOf(session.type, key), value)));
         return 1;
     }
+
+    private static GameType.Setting settingOf(GameType type, String key) {
+        for (GameType.Setting setting : type.settings()) {
+            if (setting.key().equals(key)) {
+                return setting;
+            }
+        }
+        return new GameType.Setting(key, "", List.of());
+    }
+
+    private static int executePrefs(CommandContext<CommandSourceStack> context) {
+        ServerPlayer player = CommandSupport.requirePlayer(context);
+        if (player == null) {
+            return 0;
+        }
+        GameType type = GameType.byId(StringArgumentType.getString(context, "game").toLowerCase(Locale.ROOT));
+        if (type == null) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.unknown_game",
+                    StringArgumentType.getString(context, "game")));
+            return 0;
+        }
+        String key = StringArgumentType.getString(context, "key");
+        String value = StringArgumentType.getString(context, "value");
+        if (!FakeGamePreferences.remember(player.getUUID(), type, key, value)) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.setting_rejected"));
+            return 0;
+        }
+        player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.prefs_saved",
+                ServerI18n.tr(type.nameKey()).getString(),
+                ServerI18n.tr("carpetprimaryuan.fakegames.setting." + key).getString(),
+                settingValueLabel(settingOf(type, key), value)));
+        return 1;
+    }
+
+    private static int executeSaveDefault(CommandContext<CommandSourceStack> context) {
+        ServerPlayer player = CommandSupport.requirePlayer(context);
+        if (player == null) {
+            return 0;
+        }
+        GameSession session = currentSession(context, "session");
+        if (session == null) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.stale_session"));
+            return 0;
+        }
+        for (GameType.Setting setting : session.type.settings()) {
+            String value = session.options.get(setting.key());
+            if (value != null) {
+                FakeGamePreferences.remember(player.getUUID(), session.type, setting.key(), value);
+            }
+        }
+        player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.prefs_saved_all",
+                ServerI18n.tr(session.type.nameKey()).getString()));
+        return 1;
+    }
+
+    // ==================== 猜词 / 终点 ====================
 
     private static int executeGuess(CommandContext<CommandSourceStack> context) {
         ServerPlayer player = CommandSupport.requirePlayer(context);
@@ -551,6 +837,19 @@ public final class FgCommand {
         return 1;
     }
 
+    private static int executeWord(CommandContext<CommandSourceStack> context) {
+        ServerPlayer player = CommandSupport.requirePlayer(context);
+        if (player == null) {
+            return 0;
+        }
+        GameSession session = currentSession(context, "session");
+        if (session == null || !session.showWord(player)) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.word_unavailable"));
+            return 0;
+        }
+        return 1;
+    }
+
     private static int executeGoal(CommandContext<CommandSourceStack> context) {
         ServerPlayer player = CommandSupport.requirePlayer(context);
         if (player == null) {
@@ -562,7 +861,7 @@ public final class FgCommand {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.goal_unavailable"));
             return 0;
         }
-        if (!canConfigureGoal(session.host.equals(player.getUUID()),
+        if (!canConfigureGoal(session.isHost(player.getUUID()),
                 hasLevel2(context.getSource()), session.inRegion(player))) {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.goal_denied"));
             return 0;
@@ -645,7 +944,10 @@ public final class FgCommand {
             source.sendSystemMessage(Component.literal("§e" + rank++ + ". §f" + entry.name()
                     + " §7- " + tr("top.wins") + " §a" + entry.wins()
                     + " §7/ " + tr("top.plays") + " §f" + entry.plays()
-                    + " §7/ " + tr("top.best") + " §e" + entry.best()));
+                    + " §7/ " + tr("top.best") + " §e" + entry.best()
+                    + (entry.bestTimeTicks() > 0
+                    ? " §7/ " + tr("top.time") + " §b" + String.format("%.1f",
+                    entry.bestTimeTicks() / 20.0) + "s" : "")));
         }
     }
 
@@ -659,10 +961,7 @@ public final class FgCommand {
             for (String key : keysOf(type)) {
                 FakeGameResults.TopEntry entry = FakeGameResults.personal(player.getUUID(), key);
                 if (entry != null) {
-                    player.sendSystemMessage(Component.literal("§e" + key + " §7- "
-                            + tr("me.wins") + " §a" + entry.wins()
-                            + " §7/ " + tr("me.plays") + " §f" + entry.plays()
-                            + " §7/ " + tr("me.best") + " §e" + entry.best()));
+                    sendPersonal(player, key, entry);
                     any = true;
                 }
             }
@@ -688,10 +987,7 @@ public final class FgCommand {
         for (String key : keysOf(type)) {
             FakeGameResults.TopEntry entry = FakeGameResults.personal(player.getUUID(), key);
             if (entry != null) {
-                player.sendSystemMessage(Component.literal("§e" + key + " §7- "
-                        + tr("me.wins") + " §a" + entry.wins()
-                        + " §7/ " + tr("me.plays") + " §f" + entry.plays()
-                        + " §7/ " + tr("me.best") + " §e" + entry.best()));
+                sendPersonal(player, key, entry);
                 any = true;
             }
         }
@@ -699,6 +995,15 @@ public final class FgCommand {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.me_empty"));
         }
         return 1;
+    }
+
+    private static void sendPersonal(ServerPlayer player, String key, FakeGameResults.TopEntry entry) {
+        player.sendSystemMessage(Component.literal("§e" + key + " §7- "
+                + tr("me.wins") + " §a" + entry.wins()
+                + " §7/ " + tr("me.plays") + " §f" + entry.plays()
+                + " §7/ " + tr("me.draws") + " §b" + entry.draws()
+                + " §7/ " + tr("me.abandons") + " §c" + entry.abandons()
+                + " §7/ " + tr("me.best") + " §e" + entry.best()));
     }
 
     // ==================== 管理 ====================
@@ -713,6 +1018,14 @@ public final class FgCommand {
                 + FakeGameSettings.maxRadius()));
         source.sendSystemMessage(Component.literal("§7" + tr("admin.boundary") + "：§f"
                 + FakeGameSettings.boundaryIntervalTicks() + " tick"));
+        source.sendSystemMessage(Component.literal("§7" + tr("admin.access") + "：§f"
+                + accessLabel(FakeGamePermissions.Action.CREATE) + " §7/ §f"
+                + accessLabel(FakeGamePermissions.Action.ADJUST) + " §7/ §f"
+                + accessLabel(FakeGamePermissions.Action.START)));
+        source.sendSystemMessage(Component.literal("§7" + tr("admin.takeover") + "：§f"
+                + takeoverLabel(FakeGamePermissions.Action.CREATE) + " §7/ §f"
+                + takeoverLabel(FakeGamePermissions.Action.ADJUST) + " §7/ §f"
+                + takeoverLabel(FakeGamePermissions.Action.START)));
         source.sendSystemMessage(FakeGameUi.line(
                 FakeGameUi.button(tr("admin.tempOn"), "/fakegame admin tempRules on",
                         tr("admin.tempOn_hover")),
@@ -723,14 +1036,33 @@ public final class FgCommand {
                 tr("admin.setRadius_hover"), ChatFormatting.AQUA));
         source.sendSystemMessage(FakeGameUi.suggest(tr("admin.setBoundary"), "/fakegame admin boundary ",
                 tr("admin.setBoundary_hover"), ChatFormatting.AQUA));
+        for (FakeGamePermissions.Action action : FakeGamePermissions.Action.values()) {
+            source.sendSystemMessage(FakeGameUi.suggest(
+                    tr("admin.setAccess") + " " + action.name().toLowerCase(Locale.ROOT),
+                    "/fakegame admin access " + action.name().toLowerCase(Locale.ROOT) + " ",
+                    tr("admin.setAccess_hover"), ChatFormatting.AQUA));
+        }
         return 1;
     }
 
+    private static String accessLabel(FakeGamePermissions.Action action) {
+        return tr("access." + FakeGamePermissions.access(action).name().toLowerCase(Locale.ROOT));
+    }
+
+    private static String takeoverLabel(FakeGamePermissions.Action action) {
+        return tr(FakeGamePermissions.takeover(action)
+                ? "takeover.on" : "takeover.off");
+    }
+
     private static int setTempRules(CommandContext<CommandSourceStack> context, boolean allowed) {
-        FakeGameSettings.setTemporaryRules(allowed);
+        boolean saved = FakeGameSettings.setTemporaryRules(allowed);
         context.getSource().sendSystemMessage(ServerI18n.tr(
                 allowed ? "carpetprimaryuan.fakegames.admin.temp_on"
                         : "carpetprimaryuan.fakegames.admin.temp_off"));
+        if (!saved) {
+            context.getSource().sendSystemMessage(
+                    ServerI18n.tr("carpetprimaryuan.fakegames.admin.save_failed"));
+        }
         return 1;
     }
 
@@ -771,6 +1103,96 @@ public final class FgCommand {
         context.getSource().sendSystemMessage(ServerI18n.tr(
                 "carpetprimaryuan.fakegames.admin.preset_set", name, radius));
         return 1;
+    }
+
+    private static int executeAdminPresetRect(CommandContext<CommandSourceStack> context) {
+        String name = StringArgumentType.getString(context, "name");
+        int radius = IntegerArgumentType.getInteger(context, "radius");
+        int minY = IntegerArgumentType.getInteger(context, "minY");
+        int maxY = IntegerArgumentType.getInteger(context, "maxY");
+        int width = IntegerArgumentType.getInteger(context, "width");
+        int length = IntegerArgumentType.getInteger(context, "length");
+        if (!FakeGameSettings.addPreset(name, radius, minY, maxY, true, width, length)) {
+            context.getSource().sendSystemMessage(ServerI18n.tr(
+                    "carpetprimaryuan.fakegames.admin.invalid"));
+            return 0;
+        }
+        context.getSource().sendSystemMessage(ServerI18n.tr(
+                "carpetprimaryuan.fakegames.admin.preset_rect_set", name, width, length));
+        return 1;
+    }
+
+    private static int executeAdminAccess(CommandContext<CommandSourceStack> context) {
+        FakeGamePermissions.Action action = actionArg(context);
+        if (action == null) {
+            return 0;
+        }
+        FakeGameSettings.Access value = FakeGameSettings.Access.parse(
+                StringArgumentType.getString(context, "value"), null);
+        if (value == null) {
+            context.getSource().sendSystemMessage(ServerI18n.tr(
+                    "carpetprimaryuan.fakegames.admin.invalid"));
+            return 0;
+        }
+        updateAccess(context, action, value, null);
+        return 1;
+    }
+
+    private static int executeAdminTakeover(CommandContext<CommandSourceStack> context) {
+        FakeGamePermissions.Action action = actionArg(context);
+        if (action == null) {
+            return 0;
+        }
+        String raw = StringArgumentType.getString(context, "value").toLowerCase(Locale.ROOT);
+        if (!"on".equals(raw) && !"off".equals(raw)) {
+            context.getSource().sendSystemMessage(ServerI18n.tr(
+                    "carpetprimaryuan.fakegames.admin.invalid"));
+            return 0;
+        }
+        updateAccess(context, action, null, "on".equals(raw));
+        return 1;
+    }
+
+    private static FakeGamePermissions.Action actionArg(CommandContext<CommandSourceStack> context) {
+        String raw = StringArgumentType.getString(context, "action").toLowerCase(Locale.ROOT);
+        for (FakeGamePermissions.Action action : FakeGamePermissions.Action.values()) {
+            if (action.name().toLowerCase(Locale.ROOT).equals(raw)) {
+                return action;
+            }
+        }
+        context.getSource().sendSystemMessage(ServerI18n.tr(
+                "carpetprimaryuan.fakegames.admin.invalid"));
+        return null;
+    }
+
+    private static void updateAccess(CommandContext<CommandSourceStack> context,
+                                     FakeGamePermissions.Action action,
+                                     FakeGameSettings.Access access, Boolean takeover) {
+        FakeGameSettings.Access create = FakeGameSettings.createAccess();
+        FakeGameSettings.Access adjust = FakeGameSettings.adjustAccess();
+        FakeGameSettings.Access start = FakeGameSettings.startAccess();
+        boolean tc = FakeGameSettings.takeoverCreate();
+        boolean ta = FakeGameSettings.takeoverAdjust();
+        boolean ts = FakeGameSettings.takeoverStart();
+        if (access != null) {
+            switch (action) {
+                case CREATE -> create = access;
+                case ADJUST -> adjust = access;
+                case START -> start = access;
+            }
+        }
+        if (takeover != null) {
+            switch (action) {
+                case CREATE -> tc = takeover;
+                case ADJUST -> ta = takeover;
+                case START -> ts = takeover;
+            }
+        }
+        boolean saved = FakeGameSettings.setAccess(create, adjust, start, tc, ta, ts);
+        context.getSource().sendSystemMessage(ServerI18n.tr(saved
+                ? "carpetprimaryuan.fakegames.admin.access_set"
+                : "carpetprimaryuan.fakegames.admin.save_failed",
+                action.name().toLowerCase(Locale.ROOT)));
     }
 
     // ==================== 工具 ====================

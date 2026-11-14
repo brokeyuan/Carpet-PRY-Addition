@@ -52,6 +52,14 @@ public final class HotPotatoGame implements me.primaryuan.carpet.handler.fakegam
         updateHud(session);
     }
 
+    /** 只有当前持有者对其他成员发起攻击才属于传递操作，其余攻击保持原版 PVP。 */
+    @Override
+    public boolean claimsAttack(GameSession session, ServerPlayer attacker, ServerPlayer victim) {
+        return session.phase == SessionPhase.RUNNING && holder != null
+                && holder.equals(attacker.getUUID())
+                && !attacker.getUUID().equals(victim.getUUID());
+    }
+
     /** 有效攻击命中：持有者攻击另一名存活成员 → 传递；打回上一名持有者受短暂锁定。 */
     @Override
     public boolean onAttack(GameSession session, ServerPlayer attacker, ServerPlayer victim) {
@@ -135,10 +143,24 @@ public final class HotPotatoGame implements me.primaryuan.carpet.handler.fakegam
 
     @Override
     public void onPlayerLeave(GameSession session, UUID playerId, ServerPlayer player, boolean eliminated) {
-        // 持有者离开（退出/掉线/被其他规则淘汰）：炸弹转交并开新一轮
-        if (playerId.equals(holder) && session.phase == SessionPhase.RUNNING) {
-            newRound(session, Math.max(MIN_ROUND_TICKS, fuseLeft));
+        if (session.phase != SessionPhase.RUNNING) {
+            return;
         }
+        if (!playerId.equals(holder)) {
+            return;
+        }
+        // 持有者离开：余时原样接续给下一位持有者，不重置整轮、也不把引线拉长到最低值
+        List<ServerPlayer> actives = session.activePlayers();
+        if (actives.size() < 2) {
+            return;
+        }
+        ServerPlayer next = actives.get(session.level.getRandom().nextInt(actives.size()));
+        holder = next.getUUID();
+        passLockTicks = 0;
+        session.broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.potato.holder_left",
+                player == null ? "" : player.getName().getString(),
+                next.getName().getString(), Math.max(0, fuseLeft / 20)));
+        next.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.potato.you_hold"));
     }
 
     @Override

@@ -5,13 +5,18 @@ import me.primaryuan.carpet.util.ServerTickScheduler;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * 假游戏管理器：全局唯一活动会话（默认同服一场）的生命周期编排。
@@ -25,8 +30,17 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
     private static final Logger LOGGER = LogManager.getLogger("CarpetPrimaryuan");
 
     private GameSession session;
+    /** 当前准备局由哪个旧场次续局而来；普通新局为 null。 */
+    private String resumedFrom;
+    /** 最近一局已结束的配置快照，供 [继续下一局] 复用；只保留一局。 */
+    private Resume lastFinished;
     private Runnable tickHandle;
     private boolean initialized;
+
+    public record Resume(String sessionId, GameType type, String presetName,
+                         Map<String, String> options, Map<UUID, Integer> scores,
+                         Map<UUID, String> names, List<UUID> winners, boolean draw,
+                         boolean cancelled, ServerLevel level, BlockPos center) {}
 
     private FakeGameManager() {}
 
@@ -51,18 +65,16 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
                 return InteractionResult.PASS;
             }
             GameSession active = INSTANCE.session;
-            if (active == null || active.phase != SessionPhase.RUNNING
-                    || attacker.level() != active.level || victim.level() != active.level
-                    || !FakeGameCombat.isWithinAttackRange(attacker, victim)
-                    || !attacker.hasLineOfSight(victim)) {
+            if (active == null) {
                 return InteractionResult.PASS;
             }
             try {
-                return active.tryAttack(attacker, victim)
+                // 归属、距离、视线、冷却与角色条件统一由会话判断；局内拒绝同样消费
+                return active.tryAttack(attacker, victim).consumed()
                         ? InteractionResult.SUCCESS : InteractionResult.PASS;
             } catch (Throwable t) {
                 LOGGER.error("[FakeGames] attack handling failed", t);
-                return InteractionResult.PASS;
+                return InteractionResult.SUCCESS;
             }
         });
     }
@@ -74,12 +86,8 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
                 || active.type != GameType.SHOOTING) {
             return false;
         }
-        GameMember member = active.member(player.getUUID());
-        if (member == null || member.state != MemberState.ACTIVE) {
-            return false;
-        }
         try {
-            return active.trySwap(player);
+            return active.trySwap(player).consumed();
         } catch (Throwable t) {
             // 已进入有效射击局时即使表现层异常也消费换手，避免退回原版交换
             LOGGER.error("[FakeGames] swap handling failed", t);
@@ -105,25 +113,86 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
 
     public GameSession start(ServerPlayer host, GameType type, String presetName,
                              Map<String, String> initialOptions) {
+        return start(host, type, presetName, initialOptions, null);
+    }
+
+    /** 指定场地中心时用于续局复用原场地；中心不属于发起者维度时退回发起者位置。 */
+    public GameSession start(ServerPlayer host, GameType type, String presetName,
+                             Map<String, String> initialOptions, BlockPos centerOverride) {
+        return startInternal(host, type, presetName, initialOptions, centerOverride, null);
+    }
+
+    private GameSession startInternal(ServerPlayer host, GameType type, String presetName,
+                                      Map<String, String> initialOptions, BlockPos centerOverride,
+                                      String resumeId) {
         if (session != null && session.phase != SessionPhase.FINISHED) {
             return null;
         }
         if (type.unavailableKey() != null) {
             return null;
         }
+        BlockPos center = centerOverride != null && lastFinished != null
+                && lastFinished.level() == host.level() ? centerOverride : null;
         GameSession candidate = new GameSession(type, host, GameLogic.create(type),
                 id -> {
                     MinecraftServer server = host.level().getServer();
                     return server == null ? null : server.getPlayerList().getPlayer(id);
-                }, presetName, null, initialOptions);
+                }, presetName, null, initialOptions, center);
         if (!candidate.addPlayer(host)) {
             return null;
         }
         session = candidate;
+        resumedFrom = resumeId;
+        // 保留 lastFinished 供其他原成员点击同一个 [继续下一局] 按钮加入新局
         if (tickHandle == null) {
             tickHandle = ServerTickScheduler.register(this);
         }
         return session;
+    }
+
+    /**
+     * [继续下一局]：复用上一局配置与仍有效的场地。若已有新一局在准备，则直接加入；
+     * 否则由点击者建立新局并重新检查资格（人数/区域/依赖全部重跑）。
+     */
+    public String again(String sessionId, ServerPlayer player) {
+        Resume resume = lastFinished;
+        boolean resumeMatches = resume != null && resume.sessionId().equals(sessionId);
+        GameSession active = session;
+        if (active != null && active.phase != SessionPhase.FINISHED) {
+            // 只有由同一旧场次续出的准备局才允许原成员继续加入
+            if (!resumeMatches || resumedFrom == null || !resumedFrom.equals(sessionId)) {
+                return "stale_session";
+            }
+            return active.addPlayer(player) ? "joined" : "denied";
+        }
+        if (!resumeMatches) {
+            return "stale_session";
+        }
+        BlockPos center = player.level() == resume.level() ? resume.center() : null;
+        GameSession created = startInternal(player, resume.type(), resume.presetName(),
+                new LinkedHashMap<>(resume.options()), center, sessionId);
+        return created == null ? "denied" : "created";
+    }
+
+    /** 会话结束时由 GameSession 调用，保留一份配置快照供续局。 */
+    void onSessionFinished(GameSession finished) {
+        if (finished == null) {
+            return;
+        }
+        Map<UUID, String> names = new LinkedHashMap<>();
+        for (GameMember member : finished.allMembers()) {
+            names.put(member.id, finished.nameOf(member.id));
+        }
+        lastFinished = new Resume(finished.id, finished.type, finished.presetName,
+                Map.copyOf(finished.options), Map.copyOf(finished.finalScores()),
+                Map.copyOf(names), List.copyOf(finished.finalWinners()), finished.finalDraw(),
+                finished.finalCancelled(), finished.level, finished.center);
+    }
+
+    /** 最近一局的成绩快照；旧场次 id 不匹配时返回 null。 */
+    public Resume resume(String sessionId) {
+        Resume resume = lastFinished;
+        return resume != null && resume.sessionId().equals(sessionId) ? resume : null;
     }
 
     public boolean join(ServerPlayer player) {
@@ -157,8 +226,8 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
         return active.removePlayer(player, "carpetprimaryuan.fakegames.left");
     }
 
-    /** 发起者/管理员点击开始；返回错误代码，null 表示成功进入倒计时。 */
-    public String begin(String sessionId, ServerPlayer actor, boolean admin) {
+    /** 已通过权限检查的发起者/管理员点击开始；返回错误代码，null 表示进入倒计时。 */
+    public String begin(String sessionId, ServerPlayer actor, boolean authorized) {
         GameSession active = session;
         if (active == null || active.phase == SessionPhase.FINISHED) {
             return "no_game";
@@ -166,16 +235,16 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
         if (!active.id.equals(sessionId)) {
             return "stale_session";
         }
-        return active.begin(actor, admin);
+        return active.begin(actor, authorized);
     }
 
-    public boolean setOption(String sessionId, ServerPlayer actor, boolean admin,
+    public boolean setOption(String sessionId, ServerPlayer actor, boolean authorized,
                              String key, String value) {
         GameSession active = session;
         if (active == null || active.phase != SessionPhase.WAITING || !active.id.equals(sessionId)) {
             return false;
         }
-        if (!admin && !active.isHost(actor.getUUID())) {
+        if (!authorized) {
             return false;
         }
         return active.setOption(key, value);
@@ -186,13 +255,13 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
         return endIfActive(reasonKey);
     }
 
-    /** 按场次 ID 结束；非发起者且非管理员拒绝。 */
-    public boolean cancel(String sessionId, ServerPlayer actor, boolean admin, String reasonKey) {
+    /** 按场次 ID 结束；调用方已做权限检查。 */
+    public boolean cancel(String sessionId, ServerPlayer actor, boolean authorized, String reasonKey) {
         GameSession active = session;
         if (active == null || active.phase == SessionPhase.FINISHED || !active.id.equals(sessionId)) {
             return false;
         }
-        if (!admin && !active.isHost(actor.getUUID())) {
+        if (!authorized) {
             return false;
         }
         active.cancel(reasonKey);
@@ -208,7 +277,7 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
         if (session == null || session.phase != SessionPhase.RUNNING) {
             return false;
         }
-        return session.tryGuess(player, message);
+        return session.tryGuess(player, message).consumed();
     }
 
     private boolean endIfActive(String reasonKey) {

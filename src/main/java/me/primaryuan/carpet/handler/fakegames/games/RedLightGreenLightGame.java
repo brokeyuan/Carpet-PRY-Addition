@@ -23,9 +23,9 @@ import java.util.UUID;
  * 123 木头人：准备阶段所有参与者进入起点集合圈；倒计时期间有人离圈或条件失效
  * 会回到准备。绿灯自由移动，红灯静止；第一名到达终点者获胜。
  *
- * <p>终点可为自动选点或 /fg goal 手动设置。自动选点检查距离、地面与两格空间，
- * 失败时提示改用预设或手动设置；到达判定同时检查水平距离与高度差，不能在不同楼层
- * 仅凭水平坐标获胜。</p>
+ * <p>终点在准备阶段生成并预览，可为自动选点或 /fg goal 手动设置。自动选点检查距离、
+ * 地面、两格空间与场地范围，失败时在准备页说明并阻止开局；到达判定同时检查水平距离
+ * 与高度差，不能在不同楼层仅凭水平坐标获胜。红灯切换后有少量反应宽限。</p>
  */
 public final class RedLightGreenLightGame implements me.primaryuan.carpet.handler.fakegames.GameLogic {
 
@@ -40,26 +40,60 @@ public final class RedLightGreenLightGame implements me.primaryuan.carpet.handle
     private static final int RED_MIN = 40;
     private static final int RED_MAX = 80;
     private static final int HINT_INTERVAL = 20;
+    /** 红灯切换后的反应宽限（tick），期间刷新快照不判违规 */
+    private static final int RED_GRACE_TICKS = 4;
 
     private boolean redLight;
     private int phaseLeft;
     private int hintCooldown;
     private int startRadius = 6;
     private final Map<UUID, Vec3> redPositions = new HashMap<>();
+    private int redGrace;
     private boolean goalAuto = true;
+
+    @Override
+    public void onPrepare(GameSession session) {
+        startRadius = Math.max(4, session.intOption("start_radius", 6));
+        goalAuto = "auto".equals(session.option("goal"));
+        if (goalAuto) {
+            if (session.goalPos == null || !validGoal(session, session.goalPos)) {
+                session.goalPos = findAutoGoal(session);
+            }
+        }
+    }
+
+    @Override
+    public Component prepareIssue(GameSession session) {
+        if (session.goalPos == null) {
+            return ServerI18n.tr("carpetprimaryuan.fakegames.rlg.no_goal");
+        }
+        if (!validGoal(session, session.goalPos)) {
+            return ServerI18n.tr("carpetprimaryuan.fakegames.rlg.goal_invalid");
+        }
+        double dx = session.goalPos.getX() + 0.5 - (session.center.getX() + 0.5);
+        double dz = session.goalPos.getZ() + 0.5 - (session.center.getZ() + 0.5);
+        if (dx * dx + dz * dz <= (double) (startRadius + 1) * (startRadius + 1)) {
+            return ServerI18n.tr("carpetprimaryuan.fakegames.rlg.goal_too_close", startRadius);
+        }
+        return null;
+    }
+
+    @Override
+    public void renderPreview(GameSession session) {
+        markStart(session);
+        markGoal(session);
+    }
 
     @Override
     public void onStart(GameSession session) {
         startRadius = Math.max(4, session.intOption("start_radius", 6));
         goalAuto = "auto".equals(session.option("goal"));
-        if (session.goalPos == null && goalAuto) {
-            session.goalPos = findAutoGoal(session);
-        }
-        if (session.goalPos == null) {
+        if (session.goalPos == null || !validGoal(session, session.goalPos)) {
             session.cancel("cancel_no_goal");
             return;
         }
         redLight = false;
+        redGrace = 0;
         phaseLeft = GREEN_MIN + session.level.getRandom().nextInt(GREEN_MAX - GREEN_MIN + 1);
         redPositions.clear();
         hintCooldown = 0;
@@ -86,7 +120,7 @@ public final class RedLightGreenLightGame implements me.primaryuan.carpet.handle
                         player.getName().getString(), startRadius);
             }
         }
-        return null;
+        return prepareIssue(session);
     }
 
     @Override
@@ -104,18 +138,32 @@ public final class RedLightGreenLightGame implements me.primaryuan.carpet.handle
             }
         } else {
             checkGoalReach(session);
+            if (session.phase != me.primaryuan.carpet.handler.fakegames.SessionPhase.RUNNING) {
+                return;
+            }
         }
         if (--hintCooldown <= 0) {
             hintCooldown = HINT_INTERVAL;
-            int distance = (int) Math.sqrt(session.center.distSqr(session.goalPos));
-            session.actionbarActive(ServerI18n.tr(redLight
-                            ? "carpetprimaryuan.fakegames.rlg.red"
-                            : "carpetprimaryuan.fakegames.rlg.green",
-                    distance));
+            sendHud(session);
             if (session.phaseTicks % 20 == 0) {
                 markGoal(session);
                 markStart(session);
             }
+        }
+    }
+
+    /** 每名玩家看到自己的剩余距离，而不是固定全程距离。 */
+    private void sendHud(GameSession session) {
+        BlockPos goal = session.goalPos;
+        for (ServerPlayer player : session.activePlayers()) {
+            double dx = player.getX() - (goal.getX() + 0.5);
+            double dz = player.getZ() - (goal.getZ() + 0.5);
+            int distance = (int) Math.sqrt(dx * dx + dz * dz);
+            me.primaryuan.carpet.handler.fakegames.FakeGameEffects.actionbar(player,
+                    ServerI18n.tr(redLight
+                                    ? "carpetprimaryuan.fakegames.rlg.red"
+                                    : "carpetprimaryuan.fakegames.rlg.green",
+                            distance));
         }
     }
 
@@ -124,6 +172,7 @@ public final class RedLightGreenLightGame implements me.primaryuan.carpet.handle
         if (redLight) {
             phaseLeft = RED_MIN + session.level.getRandom().nextInt(RED_MAX - RED_MIN + 1);
             redPositions.clear();
+            redGrace = RED_GRACE_TICKS;
             for (ServerPlayer player : session.activePlayers()) {
                 redPositions.put(player.getUUID(), player.position());
             }
@@ -141,6 +190,7 @@ public final class RedLightGreenLightGame implements me.primaryuan.carpet.handle
 
     private void enterGreen(GameSession session) {
         redLight = false;
+        redGrace = 0;
         phaseLeft = GREEN_MIN + session.level.getRandom().nextInt(GREEN_MAX - GREEN_MIN + 1);
         redPositions.clear();
         session.titleActive(Component.literal("§a" + ServerI18n.tr(
@@ -164,12 +214,20 @@ public final class RedLightGreenLightGame implements me.primaryuan.carpet.handle
         return !hurt && !inWater && !inLava && !climbing;
     }
 
-    /** 红灯位移判定（每 tick）：收集全部违规者后同批淘汰。 */
+    /** 红灯位移判定（每 tick）：收集全部违规者后同批淘汰；切换后有反应宽限。 */
     private void checkMovement(GameSession session) {
+        if (redGrace > 0) {
+            redGrace--;
+            for (ServerPlayer player : session.activePlayers()) {
+                redPositions.put(player.getUUID(), player.position());
+            }
+            return;
+        }
         List<ServerPlayer> violators = new ArrayList<>();
         for (ServerPlayer player : session.activePlayers()) {
             Vec3 snapshot = redPositions.get(player.getUUID());
             if (snapshot == null) {
+                redPositions.put(player.getUUID(), player.position());
                 continue;
             }
             Vec3 now = player.position();
@@ -187,16 +245,23 @@ public final class RedLightGreenLightGame implements me.primaryuan.carpet.handle
         }
     }
 
+    /** 到达判定：同 tick 只有一人到达才获胜，多人同刻按并列处理。 */
     private void checkGoalReach(GameSession session) {
         BlockPos goal = session.goalPos;
+        List<ServerPlayer> reached = new ArrayList<>();
         for (ServerPlayer player : session.activePlayers()) {
             double dx = player.getX() - (goal.getX() + 0.5);
             double dz = player.getZ() - (goal.getZ() + 0.5);
             double dy = player.getY() - goal.getY();
             if (dx * dx + dz * dz <= GOAL_REACH * GOAL_REACH && Math.abs(dy) <= GOAL_HEIGHT) {
-                session.finish(player.getUUID());
-                return;
+                reached.add(player);
             }
+        }
+        if (reached.size() == 1) {
+            session.finish(reached.get(0).getUUID());
+        } else if (reached.size() > 1) {
+            session.finishDraw(ServerI18n.tr("carpetprimaryuan.fakegames.rlg.draw",
+                    String.join(", ", reached.stream().map(p -> p.getName().getString()).toList())));
         }
     }
 
@@ -222,6 +287,9 @@ public final class RedLightGreenLightGame implements me.primaryuan.carpet.handle
                     || !session.level.getBlockState(pos.above()).isAir()) {
                 continue;
             }
+            if (!inArea(session, pos) || !validGoal(session, pos)) {
+                continue;
+            }
             double dx = x + 0.5 - (session.center.getX() + 0.5);
             double dz = z + 0.5 - (session.center.getZ() + 0.5);
             double horizontal = dx * dx + dz * dz;
@@ -234,6 +302,25 @@ public final class RedLightGreenLightGame implements me.primaryuan.carpet.handle
             }
         }
         return best;
+    }
+
+    private boolean validGoal(GameSession session, BlockPos pos) {
+        if (pos == null || !session.level.hasChunkAt(pos)) {
+            return false;
+        }
+        if (!inArea(session, pos)) {
+            return false;
+        }
+        BlockState ground = session.level.getBlockState(pos.below());
+        if (ground.isAir() || !ground.getFluidState().isEmpty()) {
+            return false;
+        }
+        return session.level.getBlockState(pos).isAir()
+                && session.level.getBlockState(pos.above()).isAir();
+    }
+
+    private boolean inArea(GameSession session, BlockPos pos) {
+        return !session.area.finite() || session.area.contains(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
     }
 
     private void markStart(GameSession session) {

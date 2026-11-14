@@ -62,6 +62,30 @@ class GameTypeTest {
     }
 
     @Test
+    void numericSettingsAcceptBoundedCustomValues() {
+        GameType.Setting duration = GameType.SHOOTING.settings().stream()
+                .filter(s -> s.key().equals("duration")).findFirst().orElseThrow();
+        assertTrue(duration.numeric());
+        assertTrue(duration.accepts("60"), "快捷档位可用");
+        assertTrue(duration.accepts("75"), "范围内自定义值可用");
+        assertFalse(duration.accepts("19"), "低于下限拒绝");
+        assertFalse(duration.accepts("1801"), "高于上限拒绝");
+        assertFalse(duration.accepts("abc"), "非数值拒绝");
+        assertFalse(duration.accepts("75.5"), "整数参数不能保存小数");
+        assertFalse(duration.accepts("1.0"), "整数参数不接受小数格式");
+
+        GameType.Setting rescue = GameType.TAG.settings().stream()
+                .filter(s -> s.key().equals("rescue_seconds")).findFirst().orElseThrow();
+        assertTrue(rescue.accepts("0.75"), "小数参数接受范围内小数");
+        assertFalse(rescue.accepts("0.1"), "小数参数仍受下限约束");
+
+        GameType.Setting mode = GameType.SHOOTING.settings().stream()
+                .filter(s -> s.key().equals("mode")).findFirst().orElseThrow();
+        assertFalse(mode.numeric());
+        assertFalse(mode.accepts("custom"), "枚举项不接受任意文本");
+    }
+
+    @Test
     void langKeysFollowConvention() {
         assertEquals("carpetprimaryuan.fakegames.game.grass_is_lava.name",
                 GameType.GRASS_IS_LAVA.nameKey());
