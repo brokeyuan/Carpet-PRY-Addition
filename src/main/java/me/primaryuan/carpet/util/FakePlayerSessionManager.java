@@ -81,6 +81,11 @@ public final class FakePlayerSessionManager {
         return SESSIONS.containsKey(initiator.getUUID());
     }
 
+    /** 当前由 /tpp 或 /tppset spawn 占用的站点假人，沿用普通假人的生成流程。 */
+    public static boolean isStationFakePlayer(String name) {
+        return BUSY_FAKE_NAMES.contains(name);
+    }
+
     /** 启动 /tpp 传送会话：立即以发起者身份 rejoin 假人，随后按状态机 use×N 后 kill */
     public static void startTeleport(MinecraftServer server, ServerPlayer initiator,
                                      String fakePlayerName, String stationDisplayName, int totalUses) {

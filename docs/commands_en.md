@@ -70,7 +70,7 @@ Teleport to the specified station (relayed via a fake player).
 #### Workflow
 
 1. Build the fake player name: alias (if any) or player name + `_` + station name, capped at 16 characters total — the player name is truncated to the remaining space (alias up to 10 characters, the station name is always kept in full; a too-long station leaves no room for the player name)
-2. Execute `/player <fakePlayerName> rejoin` (have the existing fake player rejoin)
+2. Run Carpet TIS Addition's `/player <fakePlayerName> rejoin` to restore the station fake player's saved position and rotation. This also works with `fakePlayerClones` enabled
 3. Poll and wait for the fake player to come online (up to 10 seconds)
 4. Loop executing `/player <fakePlayerName> use` (the teleporter controls the fake player to right-click an ender pearl) based on the station-level use count (or the global default if not set), with a 0.5-second interval between each use
 5. Wait 3 seconds for the teleport to complete

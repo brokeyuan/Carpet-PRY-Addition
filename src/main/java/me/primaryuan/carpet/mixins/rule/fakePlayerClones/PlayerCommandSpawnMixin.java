@@ -7,6 +7,7 @@ import me.primaryuan.carpet.clones.CloneAllowlist;
 import me.primaryuan.carpet.clones.CloneGroup;
 import me.primaryuan.carpet.clones.CloneGroupRegistry;
 import me.primaryuan.carpet.clones.CloneSpawnManager;
+import me.primaryuan.carpet.util.FakePlayerSessionManager;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.level.ServerLevel;
@@ -48,6 +49,10 @@ public abstract class PlayerCommandSpawnMixin {
         try {
             name = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "player");
         } catch (IllegalArgumentException e) {
+            return;
+        }
+        // 站点设置与 TIS rejoin 都经由 spawn，保留普通假人的存档位置和朝向。
+        if (FakePlayerSessionManager.isStationFakePlayer(name)) {
             return;
         }
         CommandSourceStack source = context.getSource();

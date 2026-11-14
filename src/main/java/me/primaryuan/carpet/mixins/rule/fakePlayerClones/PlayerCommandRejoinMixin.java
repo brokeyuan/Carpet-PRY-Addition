@@ -3,7 +3,7 @@ package me.primaryuan.carpet.mixins.rule.fakePlayerClones;
 import carpet.commands.PlayerCommand;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.clones.CloneSnapshotManager;
-import me.primaryuan.carpet.clones.CloneGroupRegistry;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,6 +33,10 @@ public abstract class PlayerCommandRejoinMixin {
     )
     private static void pry$registerRejoin(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher,
                                            net.minecraft.commands.CommandBuildContext buildContext, CallbackInfo ci) {
+        // TIS 的 rejoin 恢复普通假人的下线点，供 /tpp 使用。分身恢复走 /fakeclone rejoin。
+        if (FabricLoader.getInstance().isModLoaded("carpet-tis-addition")) {
+            return;
+        }
         dispatcher.register(
                 literal("player")
                         .then(argument("player", word())
