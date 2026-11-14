@@ -7,11 +7,11 @@ import java.util.function.Consumer;
 
 /** TrackedEntity 虚拟扩展接口（由 TrackedEntityMixin 实现） */
 public interface VirtualTracked {
-    void igny$sendChanges();
+    void pry$magicBrush$sendChanges();
 
-    void igny$setPairingHook(Consumer<ServerPlayer> hook);
+    void pry$magicBrush$setPairingHook(Consumer<ServerPlayer> hook);
 
-    SectionPos igny$lastSectionPos();
+    SectionPos pry$magicBrush$lastSectionPos();
 
-    void igny$setLastSectionPos(SectionPos pos);
+    void pry$magicBrush$setLastSectionPos(SectionPos pos);
 }

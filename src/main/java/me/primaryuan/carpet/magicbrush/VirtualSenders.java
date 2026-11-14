@@ -7,7 +7,7 @@ import java.util.function.Consumer;
 
 /** ChunkMap 虚拟实体追踪接口（由 ChunkMapMixin 实现） */
 public interface VirtualSenders {
-    void igny$trackVirtual(Entity entity, Consumer<ServerPlayer> pairingHook);
+    void pry$magicBrush$trackVirtual(Entity entity, Consumer<ServerPlayer> pairingHook);
 
-    void igny$untrackVirtual(Entity entity);
+    void pry$magicBrush$untrackVirtual(Entity entity);
 }

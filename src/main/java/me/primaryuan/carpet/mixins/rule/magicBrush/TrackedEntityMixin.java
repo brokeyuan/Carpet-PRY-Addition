@@ -14,6 +14,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 
 import java.util.function.Consumer;
 
+/**
+ * Bridges the vanilla entity tracker for Magic Brush display entities.
+ *
+ * @see ChunkMapMixin for the upstream implementation and attribution
+ */
 @Mixin(ChunkMap.TrackedEntity.class)
 public abstract class TrackedEntityMixin implements VirtualTracked {
     @Shadow @Final ServerEntity serverEntity;
@@ -21,25 +26,25 @@ public abstract class TrackedEntityMixin implements VirtualTracked {
     @Shadow SectionPos lastSectionPos;
 
     @Unique
-    private Consumer<ServerPlayer> igny$pairingHook = player -> {};
+    private Consumer<ServerPlayer> pry$magicBrush$pairingHook = player -> {};
 
     @Override
-    public void igny$sendChanges() {
+    public void pry$magicBrush$sendChanges() {
         this.serverEntity.sendChanges();
     }
 
     @Override
-    public void igny$setPairingHook(Consumer<ServerPlayer> hook) {
-        this.igny$pairingHook = hook;
+    public void pry$magicBrush$setPairingHook(Consumer<ServerPlayer> hook) {
+        this.pry$magicBrush$pairingHook = hook;
     }
 
     @Override
-    public SectionPos igny$lastSectionPos() {
+    public SectionPos pry$magicBrush$lastSectionPos() {
         return this.lastSectionPos;
     }
 
     @Override
-    public void igny$setLastSectionPos(SectionPos pos) {
+    public void pry$magicBrush$setLastSectionPos(SectionPos pos) {
         this.lastSectionPos = pos;
     }
 }

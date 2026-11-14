@@ -9,23 +9,23 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 @Mixin(Display.class)
 public interface DisplayAccessor {
     @Invoker("setTransformation")
-    void igny$setTransformation(Transformation transformation);
+    void pry$magicBrush$setTransformation(Transformation transformation);
 
     @Invoker("setGlowColorOverride")
-    void igny$setGlowColorOverride(int rgb);
+    void pry$magicBrush$setGlowColorOverride(int rgb);
 
     @Invoker("setBrightnessOverride")
-    void igny$setBrightnessOverride(Brightness brightness);
+    void pry$magicBrush$setBrightnessOverride(Brightness brightness);
 
     @Invoker("setViewRange")
-    void igny$setViewRange(float range);
+    void pry$magicBrush$setViewRange(float range);
 
     @Invoker("setPosRotInterpolationDuration")
-    void igny$setPosRotInterpolationDuration(int ticks);
+    void pry$magicBrush$setPosRotInterpolationDuration(int ticks);
 
     @Invoker("setTransformationInterpolationDuration")
-    void igny$setTransformationInterpolationDuration(int ticks);
+    void pry$magicBrush$setTransformationInterpolationDuration(int ticks);
 
     @Invoker("setTransformationInterpolationDelay")
-    void igny$setTransformationInterpolationDelay(int ticks);
+    void pry$magicBrush$setTransformationInterpolationDelay(int ticks);
 }

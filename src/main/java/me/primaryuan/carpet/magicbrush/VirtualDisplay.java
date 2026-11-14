@@ -33,13 +33,13 @@ public final class VirtualDisplay implements BrushDisplayHandle {
         this.level = level;
         this.entity = entity;
         this.entity.setNoGravity(true);
-        ((DisplayAccessor) this.entity).igny$setViewRange(2.0F);
+        ((DisplayAccessor) this.entity).pry$magicBrush$setViewRange(2.0F);
     }
 
     public static VirtualDisplay block(ServerLevel level, double x, double y, double z, BlockState state) {
         Display.BlockDisplay display = createBlockEntity(level);
         display.setPos(x, y, z);
-        ((BlockDisplayAccessor) display).igny$setBlockState(state);
+        ((BlockDisplayAccessor) display).pry$magicBrush$setBlockState(state);
         return new VirtualDisplay(level, display);
     }
 
@@ -47,48 +47,48 @@ public final class VirtualDisplay implements BrushDisplayHandle {
     public static VirtualDisplay item(ServerLevel level, double x, double y, double z, ItemStack stack) {
         Display.ItemDisplay display = createItemEntity(level);
         display.setPos(x, y, z);
-        ((ItemDisplayAccessor) display).igny$setItemStack(stack);
-        ((ItemDisplayAccessor) display).igny$setItemTransform(ItemDisplayContext.NONE);
+        ((ItemDisplayAccessor) display).pry$magicBrush$setItemStack(stack);
+        ((ItemDisplayAccessor) display).pry$magicBrush$setItemTransform(ItemDisplayContext.NONE);
         return new VirtualDisplay(level, display);
     }
 
     public VirtualDisplay transform(@Nullable Transformation transformation) {
         if (transformation != null) {
-            ((DisplayAccessor) this.entity).igny$setTransformation(transformation);
+            ((DisplayAccessor) this.entity).pry$magicBrush$setTransformation(transformation);
             this.entity.setPos(this.entity.getX(), this.entity.getY(), this.entity.getZ());
         }
         return this;
     }
 
     public VirtualDisplay transformInterpolation(int ticks) {
-        ((DisplayAccessor) this.entity).igny$setTransformationInterpolationDuration(ticks);
+        ((DisplayAccessor) this.entity).pry$magicBrush$setTransformationInterpolationDuration(ticks);
         return this;
     }
 
     /** 变换插值起点由 delay 数据触发，仅设置 duration 不会重置起点。 */
     public VirtualDisplay restartTransformInterpolation() {
-        ((DisplayAccessor) this.entity).igny$setTransformationInterpolationDelay(0);
+        ((DisplayAccessor) this.entity).pry$magicBrush$setTransformationInterpolationDelay(0);
         return this;
     }
 
     public VirtualDisplay posInterpolation(int ticks) {
-        ((DisplayAccessor) this.entity).igny$setPosRotInterpolationDuration(ticks);
+        ((DisplayAccessor) this.entity).pry$magicBrush$setPosRotInterpolationDuration(ticks);
         return this;
     }
 
     public VirtualDisplay bright() {
-        ((DisplayAccessor) this.entity).igny$setBrightnessOverride(Brightness.FULL_BRIGHT);
+        ((DisplayAccessor) this.entity).pry$magicBrush$setBrightnessOverride(Brightness.FULL_BRIGHT);
         return this;
     }
 
     /** 更新方块外观（元数据脏标记由 sendChanges 自动广播） */
     public void blockState(BlockState state) {
-        ((BlockDisplayAccessor) this.entity).igny$setBlockState(state);
+        ((BlockDisplayAccessor) this.entity).pry$magicBrush$setBlockState(state);
     }
 
     /** 更新物品外观（物品 ID 变化时由调用方重建实体） */
     public void itemStack(ItemStack stack) {
-        ((ItemDisplayAccessor) this.entity).igny$setItemStack(stack);
+        ((ItemDisplayAccessor) this.entity).pry$magicBrush$setItemStack(stack);
     }
 
     public void setPos(double x, double y, double z) {
@@ -106,7 +106,7 @@ public final class VirtualDisplay implements BrushDisplayHandle {
         }
         this.tracked = true;
         ((VirtualSenders) this.level.getChunkSource().chunkMap)
-                .igny$trackVirtual(this.entity, player -> {});
+                .pry$magicBrush$trackVirtual(this.entity, player -> {});
     }
 
     /** 停止追踪：向可见玩家发送 despawn 包；重复清理为无操作 */
@@ -116,7 +116,7 @@ public final class VirtualDisplay implements BrushDisplayHandle {
         }
         this.tracked = false;
         ((VirtualSenders) this.level.getChunkSource().chunkMap)
-                .igny$untrackVirtual(this.entity);
+                .pry$magicBrush$untrackVirtual(this.entity);
     }
 
     private static Display.BlockDisplay createBlockEntity(ServerLevel level) {

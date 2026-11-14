@@ -9,8 +9,8 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 @Mixin(Display.ItemDisplay.class)
 public interface ItemDisplayAccessor {
     @Invoker("setItemStack")
-    void igny$setItemStack(ItemStack stack);
+    void pry$magicBrush$setItemStack(ItemStack stack);
 
     @Invoker("setItemTransform")
-    void igny$setItemTransform(ItemDisplayContext context);
+    void pry$magicBrush$setItemTransform(ItemDisplayContext context);
 }

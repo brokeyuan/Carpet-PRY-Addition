@@ -22,19 +22,25 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
+/**
+ * Tracks Magic Brush display entities using an implementation adapted with permission
+ * from Liuyue_awa's Carpet-Igny-Addition. Thanks to Liuyue_awa for sharing this work.
+ *
+ * @see <a href="https://github.com/liuyuexiaoyu1/Carpet-Igny-Addition">Carpet-Igny-Addition</a>
+ */
 @Mixin(ChunkMap.class)
 public abstract class ChunkMapMixin implements VirtualSenders {
     @Shadow @Final ServerLevel level;
 
     @Unique
-    private final Map<Entity, ChunkMap.TrackedEntity> igny$virtualTracked = new IdentityHashMap<>();
+    private final Map<Entity, ChunkMap.TrackedEntity> pry$magicBrush$virtualTracked = new IdentityHashMap<>();
 
     @Unique
-    private int igny$knownPlayerCount = -1;
+    private int pry$magicBrush$knownPlayerCount = -1;
 
     @Override
-    public void igny$trackVirtual(Entity entity, Consumer<ServerPlayer> pairingHook) {
-        if (this.igny$virtualTracked.containsKey(entity)) {
+    public void pry$magicBrush$trackVirtual(Entity entity, Consumer<ServerPlayer> pairingHook) {
+        if (this.pry$magicBrush$virtualTracked.containsKey(entity)) {
             return;
         }
         EntityType<?> type = entity.getType();
@@ -50,22 +56,22 @@ public abstract class ChunkMapMixin implements VirtualSenders {
         ChunkMap.TrackedEntity tracked = ((ChunkMap) (Object) this).new TrackedEntity(
                 entity, range, type.updateInterval(), type.trackDeltas());
         //#endif
-        ((VirtualTracked) tracked).igny$setPairingHook(pairingHook);
-        this.igny$virtualTracked.put(entity, tracked);
+        ((VirtualTracked) tracked).pry$magicBrush$setPairingHook(pairingHook);
+        this.pry$magicBrush$virtualTracked.put(entity, tracked);
         tracked.updatePlayers(this.level.players());
     }
 
     @Override
-    public void igny$untrackVirtual(Entity entity) {
-        ChunkMap.TrackedEntity tracked = this.igny$virtualTracked.remove(entity);
+    public void pry$magicBrush$untrackVirtual(Entity entity) {
+        ChunkMap.TrackedEntity tracked = this.pry$magicBrush$virtualTracked.remove(entity);
         if (tracked != null) {
             tracked.broadcastRemoved();
         }
     }
 
     @Inject(method = "move(Lnet/minecraft/server/level/ServerPlayer;)V", at = @At("RETURN"))
-    private void igny$onPlayerMoved(ServerPlayer player, CallbackInfo ci) {
-        for (ChunkMap.TrackedEntity tracked : this.igny$virtualTracked.values()) {
+    private void pry$magicBrush$onPlayerMoved(ServerPlayer player, CallbackInfo ci) {
+        for (ChunkMap.TrackedEntity tracked : this.pry$magicBrush$virtualTracked.values()) {
             tracked.updatePlayer(player);
         }
     }
@@ -76,35 +82,35 @@ public abstract class ChunkMapMixin implements VirtualSenders {
      * 11 个目标版本均实证存在 ChunkMap.removeEntity(Entity)V。
      */
     @Inject(method = "removeEntity(Lnet/minecraft/world/entity/Entity;)V", at = @At("HEAD"))
-    private void igny$removePlayerFromVirtual(Entity entity, CallbackInfo ci) {
+    private void pry$magicBrush$removePlayerFromVirtual(Entity entity, CallbackInfo ci) {
         if (!(entity instanceof ServerPlayer player)) {
             return;
         }
-        for (ChunkMap.TrackedEntity tracked : this.igny$virtualTracked.values()) {
+        for (ChunkMap.TrackedEntity tracked : this.pry$magicBrush$virtualTracked.values()) {
             tracked.removePlayer(player);
         }
     }
 
     @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("RETURN"))
-    private void igny$tickVirtualDisplays(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
-        if (this.igny$virtualTracked.isEmpty()) {
+    private void pry$magicBrush$tickVirtualDisplays(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        if (this.pry$magicBrush$virtualTracked.isEmpty()) {
             return;
         }
         List<ServerPlayer> players = this.level.players();
-        boolean rosterChanged = players.size() != this.igny$knownPlayerCount;
-        this.igny$knownPlayerCount = players.size();
+        boolean rosterChanged = players.size() != this.pry$magicBrush$knownPlayerCount;
+        this.pry$magicBrush$knownPlayerCount = players.size();
 
-        for (Map.Entry<Entity, ChunkMap.TrackedEntity> entry : this.igny$virtualTracked.entrySet()) {
+        for (Map.Entry<Entity, ChunkMap.TrackedEntity> entry : this.pry$magicBrush$virtualTracked.entrySet()) {
             Entity entity = entry.getKey();
             ChunkMap.TrackedEntity tracked = entry.getValue();
             VirtualTracked virtual = (VirtualTracked) tracked;
 
             SectionPos now = SectionPos.of(entity);
-            if (rosterChanged || !now.equals(virtual.igny$lastSectionPos())) {
-                virtual.igny$setLastSectionPos(now);
+            if (rosterChanged || !now.equals(virtual.pry$magicBrush$lastSectionPos())) {
+                virtual.pry$magicBrush$setLastSectionPos(now);
                 tracked.updatePlayers(players);
             }
-            virtual.igny$sendChanges();
+            virtual.pry$magicBrush$sendChanges();
         }
     }
 }
