@@ -300,5 +300,11 @@ public class CarpetPrimaryuanSettings {
             categories = {PRIMARYUAN, SURVIVAL, COMMAND}
     )
     public static boolean fakeGames = false;
+    // 神笔马良：/magicbrush 在空中绘制彩色立体线条，自由移动转视角，
+    // F 落笔/抬笔；纯服务端 BlockDisplay 渲染，客户端无需装模组
+    @Rule(
+            categories = {PRIMARYUAN, FEATURE, COMMAND}
+    )
+    public static boolean magicBrush = false;
 
 }

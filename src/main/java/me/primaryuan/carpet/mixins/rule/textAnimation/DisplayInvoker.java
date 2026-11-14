@@ -34,4 +34,10 @@ public interface DisplayInvoker {
 
     @Invoker("setBrightnessOverride")
     void pry$setBrightnessOverride(Brightness brightness);
+
+    @Invoker("setShadowRadius")
+    void pry$setShadowRadius(float radius);
+
+    @Invoker("setShadowStrength")
+    void pry$setShadowStrength(float strength);
 }

@@ -1,4 +1,4 @@
-Carpet PRY Addition is a server-side Fabric extension for the [fabric-carpet](https://github.com/gnembon/fabric-carpet) mod, developed for the **Primaryuan Server**. It adds 40 main Carpet rules (plus 2 companion settings) and 17 new commands (plus `/player` extensions) covering bug fixes, fake player enhancements, player interaction, and survival gameplay expansion.
+Carpet PRY Addition is a server-side Fabric extension for the [fabric-carpet](https://github.com/gnembon/fabric-carpet) mod, developed for the **Primaryuan Server**. It adds 42 main Carpet rules (plus 2 companion settings) and 20 root commands (plus the `/fg` alias and `/player` extensions) covering bug fixes, fake player enhancements, player interaction, and survival gameplay expansion.
 
 ---
 
@@ -137,6 +137,10 @@ Admins can punish a player's public chat via `/chatpunish`, one mode per player 
 ### MiSide Subtitles (`textAnimation`)
 
 Use `/text @a|player <message>` to play MiSide-style subtitles on vanilla clients. Text types in, holds, then drops and fades; trailing exclamation marks enlarge it. Defaults to white, supports `&` color codes and inline options. The first 12 eligible recipients get entity subtitles; the rest get an actionbar typewriter. Fake players are excluded.
+
+### Magic Brush (`magicBrush`)
+
+Use `/magicbrush on` to paint 3D strokes on walls or in mid-air. The offhand takes priority for material. Admins can clear drawings by player, dimension, or server. Vanilla clients are supported.
 
 ### Timer (`countdown`)
 

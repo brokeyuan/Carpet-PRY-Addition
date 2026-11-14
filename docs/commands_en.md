@@ -32,6 +32,7 @@
 - [/countdown - Legacy Countdown](#countdown---legacy-countdown-compatibility-entry)
 - [/fakegame - Fake Games](#fakegame---fake-games)
 - [/chatpunish - Chat Punishment](#chatpunish---chat-punishment)
+- [/magicbrush - Magic Brush](#magicbrush---magic-brush)
 
 ---
 
@@ -1000,7 +1001,7 @@ The lobby no longer auto-starts when the minimum player count is met: the host c
 | `snake` | speed, max_length, food_count | Keep moving; collecting an ownerless fake grows a tail that follows your recorded path; hitting a tail eliminates; tails become ownerless fakes | Last standing or longest tail |
 | `murder_mystery` | script, round_seconds | Currently unavailable: script import and phase machine not adapted this round | - |
 | `werewolf` | day_seconds, night_seconds | Currently unavailable: phase machine not adapted this round | - |
-| `draw_guess` | mode=classic/relay/same, rounds | Currently unavailable: Magic Brush is not merged into master | - |
+| `draw_guess` | mode=classic/relay/same, rounds | Currently unavailable: painting and guessing are not yet connected to the game flow | - |
 
 ### Judgement and protection
 
@@ -1246,3 +1247,54 @@ At segment boundaries the previous tail frame is consumed by an entity tick firs
 - Pause/resume restarts continuous use; old charge is not restored and consumed materials are not refunded; instant events are not replayed.
 - 1.21/1.21.1 emit no ordinary walking input, so `run` refuses by default; append `force` only for riding/stationary interactions.
 - Known limits: off-hand use/attack falls back to main hand; container GUI drags are not recorded; attack cooldown follows server physics and may differ slightly from the recording.
+
+---
+
+## /magicbrush - Magic Brush
+
+> **Owning rule**: `magicBrush` (default off; command tree hidden while off)
+
+Draw 3D strokes. The tip probes up to depth blocks along the crosshair and rests on the first colliding block surface facing you (wall-aligned, offset by half the width plus a small gap); with no hit it floats at the original distance. Blocks with collision (glass included) stop the tip; fluids and non-collision plants are not walls. Adjacent blocks on the same plane can be drawn across in one stroke; leaving the wall, crossing to another plane, or a connector blocked by a corner/pillar ends the stroke and resumes at the new position (pen stays down, no connecting line between the two regions). F starts/stops drawing (the swap-offhand key, not hardcoded); walk, jump and look around freely. The stroke look follows the held item: a non-empty offhand takes priority, otherwise the main hand; dyes become concrete rods, blocks become that block's rods, other items leave item-texture streaks. Dyes and blocks are solid rods (wall strokes align the cross-section to the surface normal); item streaks reuse item models, so thin models may look thin from the side or back.
+
+### Syntax
+
+- `/magicbrush on` — enter painting mode (spectator/riding rejected)
+- `/magicbrush off` — exit; saved strokes are kept
+- `/magicbrush pen down` / `pen up` — manual pen control (idempotent)
+- `/magicbrush status` — show pen state, color mode, material (current selection while ready, captured material while drawing), width, depth, smoothness, stroke segments, saved count and budget
+- `/magicbrush color <dye name>` — fix the color (no longer follows either hand)
+- `/magicbrush color auto` — unfix and follow both hands again (offhand first)
+- `/magicbrush width <0.03~1.0>` — set stroke width (blocks, diameter)
+- `/magicbrush depth <0.5~16>` — set the tip probe max distance
+- `/magicbrush smooth <0~3>` — set client interpolation smoothness for tip and live head (ticks, 0 = instant control value); fixed segments are released with the same delay; adjustable while the pen is up, applied to the next stroke
+- `/magicbrush undo` — undo your last stroke in this dimension
+- `/magicbrush redo` — redo your last undone stroke
+- `/magicbrush clear` — clear all your strokes in this dimension
+- `/magicbrush admin clear player <player>` — admin (level 4): clear that player's strokes in this dimension; known offline players or UUIDs work
+- `/magicbrush admin clear all` — admin: clear everyone's strokes in this dimension
+- `/magicbrush admin clear global` — admin: clear all strokes in all dimensions
+
+### Hotkey tuning (vanilla client)
+
+- While the pen is up, sneak+F cycles the knob: distance → width → smoothness (distance on session start)
+- Sneak+scroll (or number keys) adjusts the value: steps 0.25 blocks / 0.05 blocks / 1 tick, up increases and down decreases, clamped to the range; scroll and number keys send the same selected-slot packet, so number keys also adjust while tuning (direction follows the actual slot change with 1↔9 wraparound)
+- During tuning the hotbar slot is captured and restored; while drawing, after releasing sneak, and outside a session the wheel works vanilla. The action bar shows the knob, value and wall contact
+- On older server versions protocol support is per actual packets; the commands always remain the precise entry
+
+### Persistence
+
+- Strokes are stored in `<world>/carpet-pry-addition/magicbrush.json` (follows world backups); the format stays at v2 and wall normals are an optional `normal` field — older builds still read it and drop normals on re-save, and a stroke without a normal renders air-oriented
+- **Rollback limit**: the previous build caps width at 0.5 blocks and treats any wider stroke as invalid, so a single stroke above 0.5 makes the whole archive fail to load and go read-only after a downgrade. To roll back, keep the current archive and use a compatible backup whose strokes are all 0.5 or narrower; `/magicbrush admin clear` requires a clear subcommand and cannot filter by width, so it cannot prepare such a backup
+- Transactional save on pen up (temp file → atomic rename), validated with the same rules as loading; failure reports "stroke not kept"
+- A corrupted or rejected archive is not loaded; the original file is kept read-only and must be backed up/repaired before drawing
+- Server restart and author disconnect: strokes rebuild on demand — no loss, no duplication
+
+### Limits
+
+- Strokes follow both hands: a non-empty offhand takes priority, otherwise the main hand; changing the effective material mid-stroke splits it and keeps painting with the new look (not while a color is fixed); both hands empty paints white. Selection only reads item appearance and never consumes, moves or modifies items
+- The tip preview uses the current width: item models scale by width and the fixed-color/empty-hand cube edge is width; the live head and tip interpolate over `smooth` ticks (0 = instant), adjustable 0–3 ticks. Fixed segments enter the queue at the earliest on the smooth-th server tick after registration (registration tick not counted, so 0/1 both land on the next tick), and actual creation still depends on the per-tick creation budget and the total display cap; the old stroke of a surface split enters the queue on the same tick (no smoothness wait) but is still budget-limited; the live tail is retired only after the whole fixed range it covers is actually created. On material change, surface split or an immediate re-pen-down, the whole old live head (every fixed segment it covers) becomes an independent handoff tail kept until that entire range is created or a bounded wait expires, while the new stroke keeps drawing
+- On a wall the centerline stays in one parallel plane (brick gaps included); width goes up to 1.0, wide strokes align the cross-section to the surface normal and the sampling step caps at 0.25 so arcs do not kink
+- Short-range /tp auto-breaks the stroke (no line pulled); cross-dim/death/spectator end the session
+- Per-stroke limit 1024 segments / 1200 ticks; 2048 segments per player per dimension and 8192 per world; fast movement or exhausted budget commits only confirmed points
+- Display cache cap 4096 (static spans + live segments + tips), created/recycled in batches by same-dimension player distance with 64/80 block hysteresis; consecutive fixed segments of one stroke (identical material and width, whole-span deviation within tolerance) merge into one display entity (item streaks never merge to avoid texture stretching); replacements use the same creation budget and old displays retire only after the new span lands, while raw strokes remain the basis of saving, undo/redo and clearing; the pending queue is bounded too, far candidates are discarded and rediscovered by repository round-robin; cache eviction never deletes strokes
+- `/magicbrush admin clear` scopes by actual UUID and dimension; on success the scoped committed displays, queued displays, in-progress strokes and redo history are cleared together; save failure keeps the original state and reports

@@ -2,7 +2,7 @@
 
 > Mod ID: `carpet-pry-addition` | Version: `1.3.1`
 >
-> Total: **41 main rules** (`whoCalledMeSound` / `whoCalledMeHighlight` are documented inline as companion rules in the whoCalledMe section)
+> Total: **42 main rules** (`whoCalledMeSound` / `whoCalledMeHighlight` are documented inline as companion rules in the whoCalledMe section)
 >
 > **Tip: Use `Ctrl+F` to quickly find the rule you want**
 
@@ -51,6 +51,7 @@ Rule values are stored per world in `<world>/carpet.conf` by default. Rules tagg
   - [textAnimation - MiSide Subtitles](#textanimation---miside-subtitles)
   - [countdown - Timer](#countdown---timer)
   - [fakeGames - Fake Games](#fakegames---fake-games)
+  - [magicBrush - Magic Brush (experimental)](#magicbrush---magic-brush-experimental)
 - [Server Management](#server-management)
   - [serverTransfer - Server Transfer](#servertransfer---server-transfer)
 - [Player Scaling](#player-scaling)
@@ -682,7 +683,7 @@ Permission level 2, command blocks supported. When the rule is off the command s
 
 ### fakeGames - Fake Games
 
-Unified `/fakegame` mini-game entry (`/fg` is an alias): the original ten games plus Shooting Range, Elytra Course and Snake. Murder Mystery, Werewolf and Draw & Guess are listed as unavailable and cannot be created because their script/phase machines or the Magic Brush dependency are not ready in this branch. Pure server-side virtual judgement - no real lava/TNT/coins, no world block changes, no dedicated world; losing only plays a virtual totem animation (entity event 35, visible on vanilla clients) and stops that player's checks. Health, inventory, XP and game mode are untouched; real deaths follow vanilla.
+Unified `/fakegame` mini-game entry (`/fg` is an alias): the original ten games plus Shooting Range, Elytra Course and Snake. Murder Mystery, Werewolf and Draw & Guess are listed as unavailable and cannot be created because their game flows have not been implemented. Pure server-side virtual judgement - no real lava/TNT/coins, no world block changes, no dedicated world; losing only plays a virtual totem animation (entity event 35, visible on vanilla clients) and stops that player's checks. Health, inventory, XP and game mode are untouched; real deaths follow vanilla.
 
 | Property | Value |
 |----------|-------|
@@ -694,6 +695,23 @@ Unified `/fakegame` mini-game entry (`/fg` is an alias): the original ten games 
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `COMMAND` |
 
 With the rule off the whole tree is hidden and a running session ends safely. The panel links to games, current session, leaderboard, personal stats and admin settings. Invites and buttons carry a session ID, so old buttons cannot affect the next game. The host starts from the lobby; a failed countdown condition returns to the lobby with the reason. Regions come from admin presets (standard, radius 32 by default) and ordinary hosts cannot expand them. Boundary particles are participant-only with near/out warnings and a 100-tick grace; rendering and judgement share the same range. `/fakegame admin` controls the radius cap, boundary interval and the in-game temporary-rule switch (off by default); local abilities are applied only where adapted and restored on every exit path. Results are split by game/mode/key difficulty, keyed by UUID, stored per world, recorded once, and cancelled sessions never count as wins. See the [command docs](commands_en.md#fakegame---fake-games).
+
+---
+
+### magicBrush - Magic Brush (experimental)
+
+`/magicbrush` enters painting mode with the tip probing up to depth blocks along the crosshair and resting on the first colliding block surface (air positioning when no hit); F starts/stops drawing 3D strokes. Walk, jump and look around freely — strokes are fixed in world coordinates. Strokes cross brick gaps on the same plane and auto-split when leaving the wall or rounding a corner. The stroke look follows the held item: a non-empty offhand takes priority, otherwise the main hand; dyes become concrete rods of that color, blocks paint with that block, other items leave item-texture streaks; `color` fixes a color. Width 0.03~1.0 blocks, smoothness 0~3 ticks, sneak+F/scroll vanilla hotkey tuning, undo/redo/clear, admin clearing per player/dimension/globally, JSON persistence (atomic write + read-only protection).
+
+| Property | Value |
+|----------|-------|
+| **Rule Name** | `magicBrush` |
+| **Description** | Draw colored 3D strokes in mid-air with /magicbrush. Walk and look around freely while painting. |
+| **Type** | `boolean` |
+| **Default Value** | `false` |
+| **Suggested Options** | `false`, `true` |
+| **Categories** | `PRIMARYUAN`, `FEATURE`, `COMMAND` |
+
+Players can walk, jump and look around normally while painting. The swap-offhand key (F) is intercepted within sessions; while the pen is up, sneak+F picks the tuning knob and sneak+scroll/number keys adjust it (distance/width/smoothness — the hotbar slot is captured and restored); the hotbar remains vanilla while drawing. Material selection only reads the offhand/main-hand item appearance and never consumes, moves or modifies items; a fixed color always wins. The tip preview and the stroke cross-section share the same width (wall strokes align the cross-section to the surface normal): item models scale by width, and the fixed-color/empty-hand cube uses width as its edge length. The live head and tip interpolate over `smooth` (0–3 ticks, default 1); fixed segments enter the queue at the earliest on the smooth-th server tick after registration (actual creation still depends on the budget), and the live tail is retired only after the whole fixed range it covers is actually created. Exact same-frame rendering still depends on client packet/render timing. Teleport, death, riding and spectator mode automatically break strokes or end sessions. Consecutive collinear fixed segments of one stroke with identical material and width merge into display spans (item streaks never merge), while raw strokes are still keyed by (strokeId, segIndex); displays are created and recycled in batches by same-dimension player distance with 64/80 block hysteresis, the 4096 cap limits only the cache and eviction never deletes strokes. Full syntax and behavior in the [command documentation](commands_en.md#magicbrush---magic-brush).
 
 ---
 

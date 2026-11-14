@@ -15,6 +15,7 @@ import me.primaryuan.carpet.command.FgCommand;
 import me.primaryuan.carpet.command.ChatPunishmentCommand;
 import me.primaryuan.carpet.command.HatCommand;
 import me.primaryuan.carpet.command.HeadCommand;
+import me.primaryuan.carpet.command.MagicBrushCommand;
 import me.primaryuan.carpet.command.PvpCommand;
 import me.primaryuan.carpet.command.PatNodCommand;
 import me.primaryuan.carpet.command.RidingCommand;
@@ -40,11 +41,14 @@ import me.primaryuan.carpet.handler.playerHeadSkin.PlayerHeadSkinHandler;
 import me.primaryuan.carpet.handler.textAnimation.TextAnimationHandler;
 import me.primaryuan.carpet.handler.whoCalledMe.WhoCalledMeHandler;
 import me.primaryuan.carpet.config.ServerRuleOverrides;
+import me.primaryuan.carpet.magicbrush.MagicBrushManager;
+import me.primaryuan.carpet.magicbrush.MagicBrushServices;
 import me.primaryuan.carpet.util.MixinSanityCheck;
 import me.primaryuan.carpet.util.SendtoLinkManager;
 //#if MC < 12111
 //$$ import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 //#endif
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -88,7 +92,8 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
             "fakeGames",                      // /fg /fakegame
             "playerReplay",                   // /playereplay
             "fakePlayerScript",               // /playerscript
-            "universalHead"                   // /playerhead
+            "universalHead",                  // /playerhead
+            "magicBrush"                      // /magicbrush
     );
 
     @Override
@@ -132,6 +137,9 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         me.primaryuan.carpet.clones.CloneSnapshotManager.init();
         PlayerReplayCommand.register();
         PlayerScriptCommand.register();
+        MagicBrushCommand.register();
+        // 神笔马良：停服前尽早提交活动笔（在存档覆盖前）
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> MagicBrushServices.onServerStopping(server));
 
         // 和平的玩家（pvp）：加载持久化状态、注册 PVP 伤害拦截与玩家加入登记
         PvpManager.init();
@@ -183,6 +191,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         // 只开 pickupPlayers 的服务器同样需要下线清理，否则同名重进继承旧许可
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             EntitiesRidingPlayersHandler.onLogOut(handler.player);
+            MagicBrushManager.onLogOut(handler.player);
         });
 
         // 穿透点击：右键墙告示牌/挂墙木牌/墙横幅直接打开背后容器（展示框/画在下方 UseEntityCallback 内）
@@ -264,6 +273,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         CURRENT_SERVER = server;
         // 存档级数据加载：此时 carpet 已读入存档 carpet.conf（attachServer 先于扩展
         // 回调）、getWorldPath 可用；单人多次进出世界各自加载、互不残留
+        MagicBrushServices.onServerLoaded(server);
         TppConfigManager.onServerLoaded(server);
         TptoConfigManager.onServerLoaded(server);
         PvpManager.onServerLoaded(server);
@@ -294,6 +304,15 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         me.primaryuan.carpet.clones.CloneInstanceRegistry.clear();
         me.primaryuan.carpet.clones.CloneGroupRegistry.clear();
         me.primaryuan.carpet.clones.CloneAllowlist.clear();
+        MagicBrushServices.onServerClosed(server);
+    }
+
+    @Override
+    public void onTick(MinecraftServer server) {
+        // 神笔马良：会话采样与可见性（END_SERVER_TICK 不适用于 Carpet 扩展回调，
+        // 但 onTick 在 carpet 的 tick 钩子中被调用，玩家移动已完成）；
+        // 笔尖定位读当前 eye/view，时序见 BrushSession.tick
+        MagicBrushManager.tick(server, CarpetPrimaryuanSettings.magicBrush);
     }
 
     /** 语言翻译缓存：canHasTranslations 会被反复调用，按语言缓存解析结果 */
