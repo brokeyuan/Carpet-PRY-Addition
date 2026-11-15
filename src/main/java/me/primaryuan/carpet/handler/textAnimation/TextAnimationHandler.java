@@ -105,7 +105,8 @@ public final class TextAnimationHandler {
         }
         registered = true;
         ServerLifecycleEvents.SERVER_STARTED.register(TextAnimationHandler::sweepOrphans);
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> stopAll());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                me.primaryuan.carpet.util.ShutdownGuard.run("米塔字幕停服停止", () -> stopAll()));
         ServerTickScheduler.register(server -> {
             if (server.getTickCount() % SWEEP_INTERVAL_TICKS != 0) {
                 return true;

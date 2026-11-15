@@ -54,7 +54,9 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
             return;
         }
         initialized = true;
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> shutdown("cancel_server_stop"));
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                me.primaryuan.carpet.util.ShutdownGuard.run("假游戏停服取消",
+                        () -> shutdown("cancel_server_stop")));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> onQuit(handler.player));
         // 攻击输入阶段消费：命中合法游戏目标时取消原版 ServerPlayer.attack，
         // 因此不产生真实伤害、击退、火焰、耐久损耗或击杀统计；未消费的攻击继续走原版/PVP。

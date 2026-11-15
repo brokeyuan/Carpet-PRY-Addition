@@ -225,10 +225,11 @@ public final class PlayerScriptCommand
                 (handler, server) -> clearSetups(handler.getPlayer().getUUID()));
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(
                 server ->
-                {
-                    SETUPS.clear();
-                    SELECTED.clear();
-                });
+                        me.primaryuan.carpet.util.ShutdownGuard.run("脚本设置停服清空", () ->
+                        {
+                            SETUPS.clear();
+                            SELECTED.clear();
+                        }));
     }
 
     private static ServerPlayer player(CommandContext<CommandSourceStack> ctx)

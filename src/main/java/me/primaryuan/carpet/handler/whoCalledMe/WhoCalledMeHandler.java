@@ -77,7 +77,8 @@ public class WhoCalledMeHandler {
                 WhoCalledMeHandler::decorateChat);
         // 聊天装饰需要服务器实例（在线玩家名集合）；停服置空防悬挂引用
         ServerLifecycleEvents.SERVER_STARTED.register(server -> decoratedServer = server);
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> decoratedServer = null);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                me.primaryuan.carpet.util.ShutdownGuard.run("谁在叫我状态复位", () -> decoratedServer = null));
     }
 
     private static void onChatMessage(PlayerChatMessage message, ServerPlayer sender, ChatType.Bound parameters) {

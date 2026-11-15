@@ -59,9 +59,13 @@ public final class ReplayLifecycle
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server ->
         {
-            ReplayRecorder.shutdownAndSave(server);
-            PhantomEntityTracker.shutdownAll();
-            ScriptScheduler.shutdownAll();
+            // 三步各自隔离：一步失败不阻断其余回放收尾
+            me.primaryuan.carpet.util.ShutdownGuard.run("回放停服保存",
+                    () -> ReplayRecorder.shutdownAndSave(server));
+            me.primaryuan.carpet.util.ShutdownGuard.run("幻影停服清理",
+                    () -> PhantomEntityTracker.shutdownAll());
+            me.primaryuan.carpet.util.ShutdownGuard.run("脚本停服清理",
+                    () -> ScriptScheduler.shutdownAll());
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
                 PhantomEntityTracker.endForViewer(server, handler.getPlayer().getStringUUID()));

@@ -48,13 +48,14 @@ public final class CloneSnapshotManager {
             return;
         }
         shutdownHook = true;
-        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            for (CloneGroup group : CloneGroupRegistry.all()) {
-                if (group.onlineCount() > 0) {
-                    save(server, group);
-                }
-            }
-        });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                me.primaryuan.carpet.util.ShutdownGuard.run("分身停服快照保存", () -> {
+                    for (CloneGroup group : CloneGroupRegistry.all()) {
+                        if (group.onlineCount() > 0) {
+                            save(server, group);
+                        }
+                    }
+                }));
     }
 
     public static final class MemberSnapshot {

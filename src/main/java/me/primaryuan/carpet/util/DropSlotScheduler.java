@@ -148,7 +148,8 @@ public final class DropSlotScheduler {
         });
         // 服务器停止时放弃全部任务：DropTask 强引用 ServerPlayer，
         // 不清理会把旧世界玩家对象钉在静态 Map 上（同 JVM 重启场景泄漏）
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> tasks.clear());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                ShutdownGuard.run("丢物调度清空", () -> tasks.clear()));
     }
 
     /**

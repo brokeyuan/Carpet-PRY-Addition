@@ -104,10 +104,11 @@ public final class BrainManager {
             sweep(server);
             return true;
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            detachAll();
-            VillagerPoiRegistry.clear(); // 村民 POI 占用登记随停服清空
-        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                me.primaryuan.carpet.util.ShutdownGuard.run("假人脑子停服卸载", () -> {
+                    detachAll();
+                    VillagerPoiRegistry.clear(); // 村民 POI 占用登记随停服清空
+                }));
     }
 
     /** sweep 的 20 tick 分频计数器 */

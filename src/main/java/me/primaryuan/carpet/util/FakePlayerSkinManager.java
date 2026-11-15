@@ -85,12 +85,13 @@ public final class FakePlayerSkinManager {
                 warmup(CarpetPrimaryuanSettings.fakePlayerSkinSet);
             }
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            PENDING.clear();
-            PROTECTED.clear();
-            SKIN_CACHE.clear();
-            currentServer = null;
-        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                ShutdownGuard.run("假人皮肤队列清空", () -> {
+                    PENDING.clear();
+                    PROTECTED.clear();
+                    SKIN_CACHE.clear();
+                    currentServer = null;
+                }));
     }
 
     /** spawn HEAD：入队本次生成的皮肤来源（summon 与 same_skin 二选一） */

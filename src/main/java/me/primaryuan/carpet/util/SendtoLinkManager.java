@@ -124,7 +124,8 @@ public final class SendtoLinkManager {
                 removeAllLinksInvolving(handler.player));
 
         // 服务器停止时清空全部链接（链接不持久化）
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> LINKS.clear());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                ShutdownGuard.run("假人背包链接清空", () -> LINKS.clear()));
     }
 
     /**

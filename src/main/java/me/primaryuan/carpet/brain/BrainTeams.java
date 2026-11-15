@@ -40,7 +40,8 @@ public final class BrainTeams {
     public static void init() {
         if (registered) return;
         registered = true;
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> TEAMS.clear());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                me.primaryuan.carpet.util.ShutdownGuard.run("假人战斗队伍清空", () -> TEAMS.clear()));
     }
 
     // ==================== 成员管理 ====================

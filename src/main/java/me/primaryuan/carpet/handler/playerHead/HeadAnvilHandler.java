@@ -79,7 +79,8 @@ public final class HeadAnvilHandler {
             tick(server);
             return true;
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> clear());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                me.primaryuan.carpet.util.ShutdownGuard.run("头颅改名登记清空", () -> clear()));
     }
 
     /** 停服：作废全部会话与共享查询状态，不改动已发放物品。 */

@@ -147,10 +147,11 @@ public final class FakePlayerSessionManager {
             return true;
         });
         // 服务器停止时放弃所有会话（假人随服务器一起断开，无需 kill）
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            SESSIONS.clear();
-            BUSY_FAKE_NAMES.clear();
-        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                ShutdownGuard.run("假人召唤会话清空", () -> {
+                    SESSIONS.clear();
+                    BUSY_FAKE_NAMES.clear();
+                }));
     }
 
     /**

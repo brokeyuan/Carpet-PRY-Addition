@@ -45,15 +45,16 @@ public final class PlayerHeadSkinHandler {
             tick(server);
             return true;
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            SESSIONS.forEach((player, worn) -> {
-                worn.skin.invalidate();
-                // 停服只还原实体字段，避免为即将断开的连接重建客户端。
-                setProfile(player, originalProfile(player, worn));
-            });
-            SESSIONS.clear();
-            HeadSkinRefresh.clear();
-        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                me.primaryuan.carpet.util.ShutdownGuard.run("头颅换肤还原", () -> {
+                    SESSIONS.forEach((player, worn) -> {
+                        worn.skin.invalidate();
+                        // 停服只还原实体字段，避免为即将断开的连接重建客户端。
+                        setProfile(player, originalProfile(player, worn));
+                    });
+                    SESSIONS.clear();
+                    HeadSkinRefresh.clear();
+                }));
     }
 
     private static void tick(MinecraftServer server) {

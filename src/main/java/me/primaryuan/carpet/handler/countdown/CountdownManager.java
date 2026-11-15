@@ -83,7 +83,8 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
             return;
         }
         registered = true;
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> forceStop());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                me.primaryuan.carpet.util.ShutdownGuard.run("计时器停服结束", () -> forceStop()));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> onJoin(handler.player));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> onQuit(handler.player));
     }

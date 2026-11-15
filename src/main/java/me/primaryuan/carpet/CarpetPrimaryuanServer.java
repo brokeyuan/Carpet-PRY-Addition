@@ -119,6 +119,8 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
 
     @Override
     public void onGameStarted() {
+        // 停服加固：先把模组全部类预读进内存，运行期 JAR 被覆盖也不影响优雅停服
+        me.primaryuan.carpet.util.SelfClassPreloader.preloadOwnClasses();
         LOGGER.info(fancyName + " " + CarpetPrimaryuanMod.getVersion() + " loaded");
         // 规则注册走 carpet 官方注解解析（carpet.api.settings.Rule），挂默认
         // settingsManager：命令为 /carpet，持久值随存档写入 carpet.conf
@@ -296,24 +298,31 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
 
     @Override
     public void onServerClosed(MinecraftServer server) {
+        // 停服收尾逐个隔离（ShutdownGuard）：一步失败只记日志，不影响世界保存与后续收尾
+        me.primaryuan.carpet.util.ShutdownGuard.run("JAR 替换检测", me.primaryuan.carpet.util.SelfClassPreloader::warnIfJarReplaced);
         // 存档级内存态清空：单人切换世界不残留上一世界数据
-        CURRENT_SERVER = null;
-        TppConfigManager.onServerClosed();
-        TptoConfigManager.onServerClosed();
-        PvpManager.onServerClosed();
-        PatPatPlayersHandler.onServerClosed();
-        ChatPunishmentManager.onServerClosed();
-        FakeGameSettings.onServerClosed();
-        FakeGameResults.onServerClosed();
-        me.primaryuan.carpet.handler.fakegames.FakeGamePreferences.onServerClosed();
+        me.primaryuan.carpet.util.ShutdownGuard.run("当前服务器引用", () -> CURRENT_SERVER = null);
+        me.primaryuan.carpet.util.ShutdownGuard.run("珍珠站配置", TppConfigManager::onServerClosed);
+        me.primaryuan.carpet.util.ShutdownGuard.run("跨服列表", TptoConfigManager::onServerClosed);
+        me.primaryuan.carpet.util.ShutdownGuard.run("PVP 状态", PvpManager::onServerClosed);
+        me.primaryuan.carpet.util.ShutdownGuard.run("摸摸头状态", PatPatPlayersHandler::onServerClosed);
+        me.primaryuan.carpet.util.ShutdownGuard.run("聊天惩罚状态", ChatPunishmentManager::onServerClosed);
+        me.primaryuan.carpet.util.ShutdownGuard.run("假游戏设置", FakeGameSettings::onServerClosed);
+        me.primaryuan.carpet.util.ShutdownGuard.run("假游戏战绩", FakeGameResults::onServerClosed);
+        me.primaryuan.carpet.util.ShutdownGuard.run("假游戏偏好",
+                () -> me.primaryuan.carpet.handler.fakegames.FakeGamePreferences.onServerClosed());
         // 通用头颅：清理未完成的异步发放请求，不跨世界残留
-        HeadCommand.onServerClosed();
+        me.primaryuan.carpet.util.ShutdownGuard.run("头颅发放请求", HeadCommand::onServerClosed);
         // 分身注册表/显示 UUID/退出上下文/允许名单全部随本次服务端会话结束
-        me.primaryuan.carpet.clones.CloneDisplayIds.clear();
-        me.primaryuan.carpet.clones.CloneInstanceRegistry.clear();
-        me.primaryuan.carpet.clones.CloneGroupRegistry.clear();
-        me.primaryuan.carpet.clones.CloneAllowlist.clear();
-        MagicBrushServices.onServerClosed(server);
+        me.primaryuan.carpet.util.ShutdownGuard.run("分身显示 UUID",
+                me.primaryuan.carpet.clones.CloneDisplayIds::clear);
+        me.primaryuan.carpet.util.ShutdownGuard.run("分身实例注册表",
+                me.primaryuan.carpet.clones.CloneInstanceRegistry::clear);
+        me.primaryuan.carpet.util.ShutdownGuard.run("分身组注册表",
+                me.primaryuan.carpet.clones.CloneGroupRegistry::clear);
+        me.primaryuan.carpet.util.ShutdownGuard.run("分身允许名单",
+                me.primaryuan.carpet.clones.CloneAllowlist::clear);
+        me.primaryuan.carpet.util.ShutdownGuard.run("神笔马良收尾", () -> MagicBrushServices.onServerClosed(server));
     }
 
     @Override
