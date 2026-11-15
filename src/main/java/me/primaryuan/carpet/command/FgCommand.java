@@ -300,7 +300,7 @@ public final class FgCommand {
         source.sendSystemMessage(FakeGameUi.separator());
         source.sendSystemMessage(FakeGameUi.line(
                 ServerI18n.tr("carpetprimaryuan.fakegames.panel.title").copy().withStyle(ChatFormatting.GOLD),
-                " ", PryCommand.backButton()));
+                PryCommand.backButton(source)));
         source.sendSystemMessage(FakeGameUi.line(
                 FakeGameUi.button(tr("panel.games"), "/fakegame list", tr("panel.games_hover")),
                 Component.literal("  "),

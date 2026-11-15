@@ -9,6 +9,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -24,11 +25,20 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public class EntitiesRidingPlayersHandler {
 
     /** 骑乘 / 捡起两类许可 */
     public enum Permission { RIDE, PICKUP }
+
+    private record Mount(UUID vehicleId, Permission permission) {
+        boolean matches(Entity vehicle) {
+            return vehicle != null && vehicleId.equals(vehicle.getUUID());
+        }
+    }
+
+    private static final Map<UUID, Mount> mounts = new HashMap<>();
 
     /** key=玩家名，value=是否允许（缺省允许）；仅服务器主线程访问，下线即清理 */
     private static final Map<Permission, Map<String, Boolean>> permissions =
@@ -118,7 +128,7 @@ public class EntitiesRidingPlayersHandler {
         PatPatPlayersHandler.releaseCrouchPulse(targetPlayer);
         Entity vehicle = getHighestOrSelf(targetPlayer, player, CarpetPrimaryuanSettings.ridingPlayersStackLimit);
         if (vehicle == null) return InteractionResult.FAIL;
-        return player.startRiding(vehicle) ? InteractionResult.SUCCESS : InteractionResult.FAIL;
+        return mount(player, vehicle, Permission.RIDE);
     }
 
     /** 脚部区动作：目标（含其子塔）骑上发起者塔顶 */
@@ -134,7 +144,13 @@ public class EntitiesRidingPlayersHandler {
         PatPatPlayersHandler.releaseCrouchPulse(targetPlayer);
         Entity vehicle = getHighestOrSelf(player, targetPlayer, CarpetPrimaryuanSettings.ridingPlayersStackLimit);
         if (vehicle == null) return InteractionResult.FAIL;
-        return targetPlayer.startRiding(vehicle) ? InteractionResult.SUCCESS : InteractionResult.FAIL;
+        return mount(targetPlayer, vehicle, Permission.PICKUP);
+    }
+
+    private static InteractionResult mount(Player passenger, Entity vehicle, Permission permission) {
+        if (!passenger.startRiding(vehicle)) return InteractionResult.FAIL;
+        mounts.put(passenger.getUUID(), new Mount(vehicle.getUUID(), permission));
+        return InteractionResult.SUCCESS;
     }
 
     /**
@@ -224,12 +240,41 @@ public class EntitiesRidingPlayersHandler {
     }
 
     public static void onPlayerTick(Player player) {
-        if (!player.level().isClientSide() && player.onGround() && player.isVehicle() && player.isCrouching()) {
+        if (player.level().isClientSide()) return;
+        Mount mount = mounts.get(player.getUUID());
+        if (mount != null && !mount.matches(player.getVehicle())) {
+            mounts.remove(player.getUUID());
+        }
+        if (player.onGround() && player.isVehicle() && player.isCrouching()) {
             player.getFirstPassenger().stopRiding();
         }
     }
 
+    public static void onRuleDisabled(MinecraftServer server, Permission permission) {
+        var iterator = mounts.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            Mount mount = entry.getValue();
+            if (mount.permission() != permission) continue;
+            ServerPlayer passenger = server.getPlayerList().getPlayer(entry.getKey());
+            iterator.remove();
+            if (passenger == null || !mount.matches(passenger.getVehicle())) continue;
+            Entity vehicle = passenger.getVehicle();
+            passenger.stopRiding();
+            if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers)
+                    && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
+                syncPassengers(vehicle);
+            }
+        }
+    }
+
+    public static void onServerClosed() {
+        mounts.clear();
+    }
+
     public static void onLogOut(Player player) {
+        mounts.remove(player.getUUID());
+        mounts.values().removeIf(mount -> mount.matches(player));
         if (player.isPassenger() && player.getVehicle() instanceof Player)
             player.stopRiding();
         clearPermissions(player.getName().getString());

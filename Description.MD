@@ -1,4 +1,4 @@
-Carpet PRY Addition is a server-side Fabric extension for the [fabric-carpet](https://github.com/gnembon/fabric-carpet) mod, developed for the **Primaryuan Server**. It adds 42 main Carpet rules (plus 2 companion rules) and 21 root commands (plus the `/fg` alias and `/player` extensions) covering bug fixes, fake player enhancements, player interaction, and survival gameplay expansion.
+Carpet PRY Addition is a server-side Fabric extension for the [fabric-carpet](https://github.com/gnembon/fabric-carpet) mod, developed for the **Primaryuan Server**. It adds 43 main Carpet rules (plus 2 companion rules) and 22 root commands (plus the `/fg` alias and `/player` extensions) covering bug fixes, fake player enhancements, player interaction, and survival gameplay expansion.
 
 ---
 
@@ -176,11 +176,11 @@ Admins maintain a list of target servers (one address and port per server); `/tp
 
 ### Player Replay (`playerReplay`)
 
-Record yourself or invited players and summon packet-only phantoms on one shared timeline. Phantoms never appear in the player list and never touch blocks, entities or drops. A preparation page selects participants first: normal players invite online players and need consent, while administrators may add players directly. One recording keeps a shared clock with independent per-participant visual/input tracks and online segments; offline gaps contain no frames. `/playereplay` also provides the shared recording list, detail pages, public/private access, per-player favorites and independent viewer instances. Server restart never resumes a recording; normal shutdown saves and ends it. Offline servers backfill skins from Mojang.
+Record yourself or invited players and summon packet-only phantoms on one shared timeline. Phantoms never appear in the player list and never touch blocks, entities or drops. A preparation page selects participants first: normal players invite online players and need consent, while administrators may add players directly. One recording keeps a shared clock with independent per-participant visual/input tracks and online segments; offline gaps contain no frames. `/playerrecord` provides the shared recording list, detail pages, public/private access and per-player favorites. `/playereplay` manages independent viewer instances. Server restart never resumes a recording; normal shutdown saves and ends it. Offline servers backfill skins from Mojang.
 
 ### Fake Player Script (`fakePlayerScript`)
 
-Use the same recordings as `/playereplay`, select one participant in `/playerscript setup <ID>`, and let an auto-spawned Carpet fake player replay **operations**, not outcomes: walks into walls, digs whatever is in front, never pathfinds or corrects position mid-round. Only the participant's real online segments are concatenated; segment boundaries release old continuous actions and rebuild the baseline. Configurable count/infinite rounds, inter-round return-to-start or continue, auto-offline on finish, brain-takeover rejection. 1.21/1.21.1 only captures riding input; `run ... force` is required there.
+Use recordings from `/playerrecord`, select one participant in `/playerscript setup <ID>`, and let an auto-spawned Carpet fake player replay **operations**, not outcomes: walks into walls, digs whatever is in front, never pathfinds or corrects position mid-round. Only the participant's real online segments are concatenated; segment boundaries release old continuous actions and rebuild the baseline. Configurable count/infinite rounds, inter-round return-to-start or continue, auto-offline on finish, brain-takeover rejection. 1.21/1.21.1 only captures riding input; `run ... force` is required there.
 
 ---
 
@@ -200,7 +200,7 @@ Use the same recordings as `/playereplay`, select one participant in `/playerscr
 - **Fabric Loader >= 0.16.0** is required.
 - **Optional:** [skinrestorer](https://modrinth.com/mod/skinrestorer) is needed for the fake player skin features (`fakePlayerSkinMode` / `fakePlayerSkinSet`).
 - This is a **server-side** mod. Place it in the server's `mods` folder. Client installation is only needed for the player-scaling FOV compensation and the `ridingPlayersClientInteract` rule.
-- Server features are off by default. The client-side `ridingPlayersClientInteract` option defaults to on. Enable features with `/carpet`, then open `/pry` to browse available commands.
+- Server features are off by default. The client-side `ridingPlayersClientInteract` option defaults to on. Enable the `pryPanel` rule to use `/pry` as a dashboard. `/timer` and `/magicbrush` open their own panels.
 - **Source code:** [GitHub](https://github.com/brokeyuan/Carpet-PRY-Addition)
 - **Documentation:** [Wiki](https://primaryuan.top:2026/Primaryuan/mod/PRY/readme.html) | [GitHub README](https://github.com/brokeyuan/Carpet-PRY-Addition/blob/master/README_en.md)
 

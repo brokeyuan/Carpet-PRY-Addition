@@ -282,7 +282,9 @@ public final class PlayerScriptCommand
             return 0;
         }
         sendMainPanel(player);
-        player.sendSystemMessage(PryCommand.backButton());
+        if (PryCommand.canOpen(ctx.getSource())) {
+            player.sendSystemMessage(PryCommand.backButton(ctx.getSource()));
+        }
         return 1;
     }
 
@@ -299,9 +301,9 @@ public final class PlayerScriptCommand
         if (task == null)
         {
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.button("开始录制", "/playereplay record", "先进入准备页选择录制对象",
+                    ReplayUi.button("开始录制", "/playerrecord record", "先进入准备页选择录制对象",
                             ChatFormatting.GREEN), " ",
-                    ReplayUi.button("录像列表", "/playereplay list", null, ChatFormatting.AQUA)));
+                    ReplayUi.button("录像列表", "/playerrecord list", null, ChatFormatting.AQUA)));
         }
         else if (task.preparing())
         {
@@ -312,7 +314,7 @@ public final class PlayerScriptCommand
             player.sendSystemMessage(ReplayUi.line("录制：", task.name(), " · ",
                     ReplayUi.gray(fmtDuration(task.tick()))));
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.button("结束并保存", "/playereplay record stop", null, ChatFormatting.GREEN)));
+                    ReplayUi.button("结束并保存", "/playerrecord record stop", null, ChatFormatting.GREEN)));
         }
     }
 
@@ -454,7 +456,7 @@ public final class PlayerScriptCommand
                     ReplayUi.button("选择", "/playerscript setup " + recordingId + " participant " + p.uuid,
                             "只提取该参与者的在线片段", ChatFormatting.GREEN)));
         }
-        player.sendSystemMessage(ReplayUi.line(ReplayUi.button("返回", "/playereplay info " + recordingId,
+        player.sendSystemMessage(ReplayUi.line(ReplayUi.button("返回", "/playerrecord info " + recordingId,
                 null, ChatFormatting.GRAY)));
     }
 
@@ -547,7 +549,7 @@ public final class PlayerScriptCommand
         player.sendSystemMessage(ReplayUi.line(
                 ReplayUi.button("开始执行", "/playerscript run " + recordingId, null, ChatFormatting.GREEN),
                 " ",
-                ReplayUi.button("返回", "/playereplay list", null, ChatFormatting.GRAY)));
+                ReplayUi.button("返回", "/playerrecord list", null, ChatFormatting.GRAY)));
     }
 
     private static int setupBot(CommandContext<CommandSourceStack> ctx)

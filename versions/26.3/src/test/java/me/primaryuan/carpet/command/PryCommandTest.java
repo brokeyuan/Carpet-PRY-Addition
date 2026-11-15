@@ -31,6 +31,27 @@ class PryCommandTest {
     }
 
     @Test
+    void hubAndReturnLinkUseTheSameCarpetPermission() {
+        var regular = source(PermissionSet.NO_PERMISSIONS);
+        var operator = source(PermissionSet.ALL_PERMISSIONS);
+        String previous = CarpetPrimaryuanSettings.pryPanel;
+        assertEquals("false", previous);
+        try {
+            assertFalse(PryCommand.canOpen(operator));
+            assertTrue(PryCommand.backButton(operator).getSiblings().isEmpty());
+            CarpetPrimaryuanSettings.pryPanel = "ops";
+            assertFalse(PryCommand.canOpen(regular));
+            assertTrue(PryCommand.backButton(regular).getSiblings().isEmpty());
+            assertTrue(PryCommand.canOpen(operator));
+            assertFalse(PryCommand.backButton(operator).getSiblings().isEmpty());
+            CarpetPrimaryuanSettings.pryPanel = "true";
+            assertTrue(PryCommand.canOpen(regular));
+        } finally {
+            CarpetPrimaryuanSettings.pryPanel = previous;
+        }
+    }
+
+    @Test
     void commandMenuUsesEveryNodeAndReadsCurrentRules() {
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         dispatcher.register(Commands.literal("test")
@@ -67,7 +88,7 @@ class PryCommandTest {
 
     @Test
     void commandPermissionsAreValuesOfTheFeatureRule() throws Exception {
-        for (String name : List.of("playerHat", "universalHead", "fakeGames", "countdown")) {
+        for (String name : List.of("playerHat", "universalHead", "fakeGames", "countdown", "pryPanel")) {
             var field = CarpetPrimaryuanSettings.class.getField(name);
             Rule rule = field.getAnnotation(Rule.class);
             assertEquals("false", field.get(null), name);

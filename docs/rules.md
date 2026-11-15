@@ -2,7 +2,7 @@
 
 > Mod ID: `carpet-pry-addition` | 版本: `1.3.1`
 >
-> 共 **42 条**主规则（`whoCalledMeSound` / `whoCalledMeHighlight` 为配套规则）
+> 共 **43 条**主规则（`whoCalledMeSound` / `whoCalledMeHighlight` 为配套规则）
 >
 > **提示：可以使用 `Ctrl+F` 快速查找自己想要的规则**
 
@@ -10,11 +10,18 @@
 
 ## 规则作用域
 
-功能规则及其指令权限随存档保存在 `<存档>/carpet.conf`。跨服列表等独立的服务端配置保存在 `config/carpet-pry-addition/`，JSON 文件带格式版本号。
+| 位置 | 保存内容 |
+| --- | --- |
+| `<存档>/carpet.conf` | Carpet 规则值与指令权限。使用 `/carpet setDefault` 持久化。 |
+| `config/carpet-pry-addition/` | 跨服目标 `tpto.json`、假游戏服务端预设与权限 `fake-games.json`、假游戏玩家偏好 `fake-game-preferences.json`。同一服务器的存档共用。 |
+| `<存档>/carpet-pry-addition/` | 珍珠站、PvP 和摸头偏好、聊天惩罚、假游戏战绩、神笔马良画布、录像及其检查点、缩放记录的有效批次（`player-scale.json`）。随存档迁移。 |
+| `<存档>/playerdata/` | 假人分身快照 `<玩家名>-clones.json` 与原版玩家数据。 |
+
+本模组的 JSON 文件带格式版本。原版 Carpet 负责读写 `carpet.conf`。
 
 ## 指令权限
 
-带指令的功能规则默认是 `false`。同一条规则按 Carpet 顺序提供 `true`、`false`、`ops`、`0`、`1`、`2`、`3`、`4`。例如 `/carpet playerHat false` 关闭帽子功能，`true` 或 `0` 对所有玩家开放，`ops` 采用 Carpet 的管理员权限，数字设置最低等级。要保存跨重启的修改，可用 `/carpet setDefault playerHat ops`。各指令的管理子命令仍有自己的权限检查。`playerScale`、`peacefulPlayers` 保留 `self`、`everyone`，`patPatPlayers` 保留 `sneak`。玩家回放和假人脚本共用录制入口，幻影播放使用 `playerReplay` 权限。
+带指令的功能规则默认是 `false`。同一条规则按 Carpet 顺序提供 `true`、`false`、`ops`、`0`、`1`、`2`、`3`、`4`。例如 `/carpet playerHat false` 关闭帽子功能，`true` 或 `0` 对所有玩家开放，`ops` 等同于最低等级 `2`，数字设置最低等级。要保存跨重启的修改，可用 `/carpet setDefault playerHat ops`。各指令的管理子命令仍有自己的权限检查。`playerScale`、`peacefulPlayers` 保留 `self`、`everyone`，`patPatPlayers` 保留 `sneak`。玩家回放和假人脚本共用录制入口，幻影播放使用 `playerReplay` 权限。
 
 升级时会将旧版服务端权限合入各存档中已经启用的规则。旧版权限与特殊模式无法用同一个值表达时，优先保留权限限制。
 
@@ -487,7 +494,7 @@
 
 匹配不区分大小写。`true` 为子串匹配，长名字优先（`timy` 不会同时提醒 `Tim`）；`mention` 只匹配 `@名字`。自己提到自己也会提醒，假人不接收提醒。
 
-**配套子规则**：`whoCalledMeSound` 默认 `ding`，可选 `false`、`true`（等同 `ding`）、`ding`、`levelup`、`bell`、`pling`、`hit`，每次提醒连响三声，间隔 6 tick。`whoCalledMeHighlight` 默认 `aqua`，支持 16 种原版颜色、`rainbow` 和 `false`；`false` 不改色，旧值 `none` 等未知值回落默认。
+**配套子规则**：`whoCalledMeSound` 默认 `ding`，可选 `true`（等同 `ding`）、`false`（关闭提示音）、`ding`、`levelup`、`bell`、`pling`、`hit`，每次提醒连响三声，间隔 6 tick。`whoCalledMeHighlight` 默认 `aqua`，支持 16 种原版颜色、`rainbow` 和 `false`；`false` 不改色，旧值 `none` 等未知值回落默认。
 
 聊天与标题中的在线玩家名按规则色高亮，其余文字保留原样式；`/say` 等系统消息不处理。标题淡入 0.25 秒、停留 3 秒、淡出 0.5 秒；超长内容按 40 个显示宽度单位截断（中文算 2），保留首个命中名字。正版签名聊天可能出现“无法验证”标记，离线服无签名消息不受影响。
 
@@ -866,7 +873,7 @@
 | 参考选项 | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | 分类 | PRIMARYUAN, COMMAND |
 
-- 录制：`/playereplay record [名称]` 进入准备页，默认只录自己；`record begin` 开始，`record pause/resume` 暂停/继续，`record stop` 保存，`record discard` 放弃。
+- 录制：`/playerrecord record [名称]` 进入准备页，默认只录自己；`record begin` 开始，`record pause/resume` 暂停/继续，`record stop` 保存，`record discard` 放弃。
 - 对象：普通玩家邀请在线玩家，对方同意后加入；管理员可直接添加且无需同意，并可移除自己只录他人。准备阶段未回复的邀请在开始时失效，录制中可继续邀请，接受后从加入时刻开始录制。
 - 播放：`/playereplay start [名称] [here]`、`startid <ID> [here]`、`loop`/`loopid`；`pause/resume/end <回放ID>` 控制自己的观看实例。每名观看者时钟、暂停和结束互相独立，未观看者不会收到幻影。
 - 列表与权限：`list`/`list mine`/`favlist` 只显示有权访问的录像；公开录像所有具备功能权限的玩家可看，私有录像仅创作者与管理员；创作者管理自己的录像，管理员管理全部。
@@ -886,9 +893,13 @@
 | 参考选项 | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | 分类 | PRIMARYUAN, BOT, COMMAND |
 
-- 录制：与 `/playereplay` 共用准备/录制/保存流程，`/playerscript record [名称]` 只是同一入口的别名。
+- 录制：与 `/playerrecord` 共用准备/录制/保存流程，`/playerscript record [名称]` 只是同一入口的别名。
 - 执行：`/playerscript setup <录像ID>` 选择参与者并配置假人名/次数/无限/循环位置；`run <录像ID>` 自动召唤假人，`run <名称> as <假人>` 绑定已在线假人（停止后不下线）。
 - 多人录像先选参与者；设置按操作者、录像 ID、参与者 UUID 隔离。单参与者不增加选择步骤。
 - 脚本提取只保留该参与者实际在线片段并顺接，去掉离线空档；片段边界先让上一段末帧经过实体 Tick 消费，再释放旧持续动作并重建基线，不按录像位置传送。
 - 没有有效输入内容时拒绝执行，不宣称完整重放。控制：`pause/resume/stop/status <假人>`；同一假人同时只能执行一个脚本。
 - 已知限制：副手使用/攻击降级为主手尝试；容器 GUI 内拖拽不录制；1.21/1.21.1 普通步行/跳跃不发送输入包，只能记录骑乘输入，`run` 默认拒绝，确需时追加 `force`。
+
+### pryPanel - PRY 总面板
+
+默认 `false`。设置为 `true / false / ops / 0 / 1 / 2 / 3 / 4` 之一可控制 `/pry` 和 `/pry docx` 的权限。独立功能面板使用各自的规则。

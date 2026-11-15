@@ -177,11 +177,11 @@ public final class ReplayRecorder
         target.sendSystemMessage(Component.literal(inviter.getName().getString() + " 邀请你参与录像"));
         target.sendSystemMessage(me.primaryuan.carpet.command.ReplayUi.line(
                 me.primaryuan.carpet.command.ReplayUi.button("同意",
-                        "/playereplay invite accept " + task.id() + " " + token,
+                        "/playerrecord invite accept " + task.id() + " " + token,
                         "录制时长：" + time + "\n访问范围：" + access, net.minecraft.ChatFormatting.GREEN),
                 " ",
                 me.primaryuan.carpet.command.ReplayUi.button("拒绝",
-                        "/playereplay invite deny " + task.id() + " " + token,
+                        "/playerrecord invite deny " + task.id() + " " + token,
                         "拒绝后不会加入本次录像", net.minecraft.ChatFormatting.RED)));
     }
 
@@ -206,7 +206,7 @@ public final class ReplayRecorder
                 invitee.sendSystemMessage(Component.literal("已加入，正在记录你的行为"));
                 invitee.sendSystemMessage(me.primaryuan.carpet.command.ReplayUi.line(
                         me.primaryuan.carpet.command.ReplayUi.button("退出录制",
-                                "/playereplay record leave", "普通邀请加入者可随时退出；已录内容保留",
+                                "/playerrecord record leave", "普通邀请加入者可随时退出；已录内容保留",
                                 net.minecraft.ChatFormatting.RED)));
                 notifyOwner(server, task, invitee.getName().getString() + " 已加入录制");
                 return null;
@@ -378,7 +378,7 @@ public final class ReplayRecorder
             {
                 LOGGER.error("[replay] 录制任务异常，转入保存失败态: {}", task.name(), e);
                 task.runtimeFailure("录制异常：" + e.getClass().getSimpleName());
-                notifyOwner(server, task, "录制异常已中止，数据保留；可使用 /playereplay record retry 重试保存");
+                notifyOwner(server, task, "录制异常已中止，数据保留；可使用 /playerrecord record retry 重试保存");
             }
         }
     }
@@ -395,12 +395,12 @@ public final class ReplayRecorder
             else
             {
                 notifyOwner(server, task, "录制自动保存失败：" + (note == null ? "未知原因" : note)
-                        + "；可使用 /playereplay record retry 重试");
+                        + "；可使用 /playerrecord record retry 重试");
             }
         });
         if (!accepted)
         {
-            notifyOwner(server, task, "录制达到时长上限，但保存未能启动；请使用 /playereplay record retry");
+            notifyOwner(server, task, "录制达到时长上限，但保存未能启动；请使用 /playerrecord record retry");
         }
     }
 

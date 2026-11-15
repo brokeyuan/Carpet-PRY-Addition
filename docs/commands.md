@@ -42,7 +42,7 @@
 
 ## /pry 功能面板
 
-`/pry` 是功能总面板，按钮并排并按聊天框宽度自动折行。PVP、骑乘、捡起、摸摸头偏好和帽子可直接点击完成，绿色表示开启，灰色表示关闭；相关规则关闭时对应入口隐藏。假游戏、录像回放、假人脚本、计时器和神笔马良各有一键直达的独立面板；计时器与神笔马良的详细操作也可分别用 `/timer panel`、`/magicbrush panel` 打开。末尾的「文档」（`/pry docx`）可浏览规则说明、当前值、默认值和指令常用写法。能修改 Carpet 规则的玩家可打开「规则开关」直接切换布尔规则，或点开带指令规则的 Carpet 选项，永久保存用 `/carpet setDefault`。指令权限见[规则文档](rules.md#指令权限)。
+总面板默认关闭。用 `/carpet pryPanel true` 开启，也可在此规则中设置 OP 等级。首页依次显示「个人开关」「功能面板」「管理」，空板块自动省略。个人设置点击后刷新，绿色表示开启，灰色表示关闭。各功能面板可通过主指令直达，例如 `/timer` 和 `/magicbrush`。`/timer status` 查看计时状态，`/magicbrush on` 和 `/magicbrush off` 切换绘画。最后的「文档」打开 `/pry docx`。
 
 ## 假人珍珠传送命令
 
@@ -556,7 +556,7 @@ scale
     <value>                     # 给自己设置（受 playerScaleMin/Max 限制）
     <value> <player>            # 给指定玩家设置（OP / everyone 模式；self 模式不可用）
   reset
-    (无参数)                    # 自己恢复 1.0
+    (无参数)                    # 取消自己的缩放
     <player>                    # 恢复指定玩家（OP / everyone 模式；self 模式不可用）
   info
     (无参数)                    # 查看自己当前大小 + 允许范围
@@ -568,7 +568,7 @@ scale
 ```
 /scale set <value>                 # 玩家调节自己大小（受范围限制）
 /scale set <value> <player>        # 给指定玩家设置大小（权限：OP / everyone；self 模式拒绝）
-/scale reset                       # 自己恢复 1.0
+/scale reset                       # 取消自己的缩放
 /scale reset <player>              # 恢复指定玩家大小（权限：OP / everyone；self 模式拒绝）
 /scale info                        # 查看自己当前大小 + 允许范围 + 当前模式
 /scale info <player>               # 查看指定玩家当前大小（self 模式拒绝）
@@ -589,6 +589,8 @@ scale
 #### 范围控制
 
 - 硬边界：value 必须为大于 0 的有限值，对所有路径统一生效
+关闭 `playerScale` 会移除本模组当前版本设置的缩放。离线玩家重连时也会清除旧缩放，即使规则已重新开启。旧版本直接写入原版属性，服主可用 `/scale reset <玩家>` 恢复对应玩家的基础值。
+
 - `playerScaleMin`（默认 0.1）：所有玩家允许设置的最小值
 - `playerScaleMax`（默认 1.5）：所有玩家允许设置的最大值
 - 软边界约束所有玩家（含管理员调自己与调他人）；管理员需要更大范围时，通过 `/carpet playerScaleMin` / `/carpet playerScaleMax` 调整边界本身
@@ -874,7 +876,7 @@ scale
 - `/timer sound <on|off>`：开关本会话音效
 - `/timer label <名称>`：修改名称
 - `/timer players <选择器>`：修改显示对象
-- `/timer`：有计时显示简短状态；无计时显示用法示例与上次结果
+- `/timer`：打开计时面板；`/timer status` 查看状态
 - `/timer panel`：打开可点击操作面板（启动、暂停/恢复、停止、加减时、展示位置、效果、音效）
 
 ### 选项与默认值
@@ -1189,31 +1191,32 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 #### 语法
 
 ```
-/playereplay                                  # 打开主面板（开始录制/录像列表）
-/playereplay record [名称] | on [名称]        # 进入准备页（默认只录自己）
-/playereplay record begin                     # 开始采集已加入者
-/playereplay record objects                   # 录制对象：邀请/直接添加/移除自己
-/playereplay record invite <玩家>             # 普通玩家邀请；管理员直接添加并通知
-/playereplay record uninvite <玩家UUID>       # 取消尚未回复的邀请
-/playereplay record self on|off               # 加入/移除自己（管理员可只录他人）
-/playereplay record settings                  # 时长与访问范围
-/playereplay record duration <秒>             # 设置录制时长（受服务器上限约束）
-/playereplay record access public|private     # 设置访问范围（邀请后锁定）
-/playereplay record pause|resume              # 暂停/继续（冻结共同时间轴）
-/playereplay record stop | stop               # 结束并保存
-/playereplay record retry                     # 保存失败后重试
-/playereplay record leave                     # 普通受邀者主动退出（管理员直接添加者不可退出）
-/playereplay record discard [confirm <任务ID>] # 放弃（二次确认）
-/playereplay invite accept|deny <任务ID> <令牌>
+/playerrecord                                 # 录制面板：开始录制和录像列表
+/playereplay                                   # 幻影回放面板：录像列表和播放中
+/playerrecord record [名称] | on [名称]        # 进入准备页（默认只录自己）
+/playerrecord record begin                     # 开始采集已加入者
+/playerrecord record objects                   # 录制对象：邀请/直接添加/移除自己
+/playerrecord record invite <玩家>             # 普通玩家邀请；管理员直接添加并通知
+/playerrecord record uninvite <玩家UUID>       # 取消尚未回复的邀请
+/playerrecord record self on|off               # 加入/移除自己（管理员可只录他人）
+/playerrecord record settings                  # 时长与访问范围
+/playerrecord record duration <秒>             # 设置录制时长（受服务器上限约束）
+/playerrecord record access public|private     # 设置访问范围（邀请后锁定）
+/playerrecord record pause|resume              # 暂停/继续（冻结共同时间轴）
+/playerrecord record stop | stop               # 结束并保存
+/playerrecord record retry                     # 保存失败后重试
+/playerrecord record leave                     # 普通受邀者主动退出（管理员直接添加者不可退出）
+/playerrecord record discard [confirm <任务ID>] # 放弃（二次确认）
+/playerrecord invite accept|deny <任务ID> <令牌>
 /playereplay start [名称] [here] | startid <ID> [here]
 /playereplay loop <名称> | loopid <ID>
 /playereplay pause|resume|end <回放ID> | playings | endall
-/playereplay list [页] | list mine [页] | favlist [页]
-/playereplay info <ID> [来源] [页]             # 详情
-/playereplay rename <ID> <新名称>              # 创作者/管理员
-/playereplay access <ID> public|private        # 创作者/管理员切换访问范围
-/playereplay fav <ID> | unfav <ID>             # 个人收藏（只存引用）
-/playereplay delete <ID> confirm               # 删除（先确认）
+/playerrecord list [页] | list mine [页] | favlist [页]
+/playerrecord info <ID> [来源] [页]             # 详情
+/playerrecord rename <ID> <新名称>              # 创作者/管理员
+/playerrecord access <ID> public|private        # 创作者/管理员切换访问范围
+/playerrecord fav <ID> | unfav <ID>             # 个人收藏（只存引用）
+/playerrecord delete <ID> confirm               # 删除（先确认）
 /playereplay panel                            # 刷新面板
 ```
 
@@ -1223,7 +1226,7 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 
 #### 权限
 
-- `/playereplay` 根命令：所有玩家可用，需开启 `playerReplay` 或 `fakePlayerScript`。
+- `/playerrecord`：只要玩家符合 `playerReplay` 或 `fakePlayerScript` 其中一条的权限即可使用。`/playereplay` 只随 `playerReplay` 开放，开放时兼容旧录制和列表子指令。
 - 开始/查看/播放/收藏：按录像访问范围校验；公开录像面向所有具备功能权限的玩家，私有录像仅创作者与管理员。
 - 改名/访问范围/删除：创作者本人或等级 2 管理员；被录制者不会因参与自动取得管理权。
 - 幻影播放与控制：需开启 `playerReplay`；`pause/resume/end` 只能控制自己的观看实例，管理员可控制全部。
@@ -1235,7 +1238,7 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 
 一份录像使用一个共同时间轴，每名参与者独立视觉/输入轨道和在线片段。正常下线记录离开时刻、幻影消失；仍具参与关系者重连按 UUID 续录，离线前后不连线；普通受邀者主动退出后重连不自动续录。创作者下线不结束任务。暂停冻结共同时间轴，恢复时同步输入/槽位/装备基线并开启新段，不补录暂停期间点击。
 
-主面板空闲时保持“玩家回放”“开始录制”“录像列表”；运行中回放控制放在列表底部或 `playings` 次级页。录制中面板显示录制对象与暂停/结束/放弃/对象/设置按钮，有效时长走动作栏。列表每条整行可点击，格式为 `名称 · yyyy/MM/dd · HH:mm:ss · mm:ss`，支持公开/私有过滤、只看我的、收藏和分页，详情保留来源页码。
+共用录制面板提供“开始录制”和“录像列表”。回放面板提供“录像列表”和“播放中”。录制中面板显示录制对象与暂停/结束/放弃/对象/设置按钮，有效时长走动作栏。列表每条整行可点击，格式为 `名称 · yyyy/MM/dd · HH:mm:ss · mm:ss`，支持公开/私有过滤、只看我的、收藏和分页，详情保留来源页码。
 
 #### 参数说明
 
@@ -1249,11 +1252,11 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 #### 使用示例
 
 ```
-/playereplay record 我的录像       # 进入准备页
-/playereplay record begin          # 开始录制
-/playereplay record stop           # 结束并保存
-/playereplay list                  # 可访问录像列表
-/playereplay info <ID>             # 详情：播放/假人执行/收藏/管理
+/playerrecord record 我的录像       # 进入准备页
+/playerrecord record begin          # 开始录制
+/playerrecord record stop           # 结束并保存
+/playerrecord list                  # 可访问录像列表
+/playerrecord info <ID>             # 详情：播放/假人执行/收藏/管理
 /playereplay start <ID>            # 用自己的独立实例播放
 /playereplay loop <ID>             # 无限循环
 /playereplay pause 1               # 暂停自己的回放 1
@@ -1306,8 +1309,8 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 
 ```
 /playerscript record 麦塔                 # 与玩家回放共用的准备入口
-/playereplay record begin                  # 开始录制
-/playereplay record stop                   # 保存
+/playerrecord record begin                  # 开始录制
+/playerrecord record stop                   # 保存
 /playerscript setup <ID>                   # 多人时先选参与者
 /playerscript setup <ID> count 10          # 执行 10 轮
 /playerscript setup <ID> mode reset        # 每轮回到起点（默认接续当前位置）

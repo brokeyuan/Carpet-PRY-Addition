@@ -78,6 +78,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
      * 这些规则变更时需要刷新玩家命令树，使命令"不开启则不显示"立即生效。
      */
     private static final Set<String> COMMAND_VISIBILITY_RULES = Set.of(
+            "pryPanel",                       // /pry /pry docx
             "fakePlayerTpp",                  // /tpp /tppset
             "playerHat",                      // /hat
             "ridingPlayers",                  // /riding
@@ -92,8 +93,8 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
             "textAnimation",                  // /text
             "serverTransfer",                 // /tpto /tptoset
             "fakeGames",                      // /fg /fakegame
-            "playerReplay",                   // /playereplay
-            "fakePlayerScript",               // /playerscript
+            "playerReplay",                   // /playereplay /playerrecord
+            "fakePlayerScript",               // /playerscript /playerrecord
             "universalHead",                  // /playerhead
             "magicBrush",                     // /magicbrush
             "countdown",                      // /timer /countdown
@@ -275,6 +276,18 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
             if (changedRule.name().equals("fakePlayerTpp")) {
                 FakePlayerSessionManager.onRuleChanged();
             }
+            if (source != null) {
+                MinecraftServer server = source.getServer();
+                if (changedRule.name().equals("playerScale") && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerScale)) {
+                    ScaleCommand.onRuleDisabled(server);
+                }
+                if (changedRule.name().equals("ridingPlayers") && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers)) {
+                    EntitiesRidingPlayersHandler.onRuleDisabled(server, EntitiesRidingPlayersHandler.Permission.RIDE);
+                }
+                if (changedRule.name().equals("pickupPlayers") && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
+                    EntitiesRidingPlayersHandler.onRuleDisabled(server, EntitiesRidingPlayersHandler.Permission.PICKUP);
+                }
+            }
             MixinSanityCheck.onRuleChanged(changedRule.name());
         });
     }
@@ -283,6 +296,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
     public void onServerLoaded(MinecraftServer server) {
         CURRENT_SERVER = server;
         CommandRuleMigration.run(server, CarpetServer.settingsManager);
+        ScaleCommand.onServerLoaded(server);
         // 存档级数据加载：此时 carpet 已读入存档 carpet.conf（attachServer 先于扩展
         // 回调）、getWorldPath 可用；单人多次进出世界各自加载、互不残留
         MagicBrushServices.onServerLoaded(server);
@@ -305,6 +319,8 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         me.primaryuan.carpet.util.ShutdownGuard.run("珍珠站配置", TppConfigManager::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("跨服列表", TptoConfigManager::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("PVP 状态", PvpManager::onServerClosed);
+        me.primaryuan.carpet.util.ShutdownGuard.run("骑乘状态", EntitiesRidingPlayersHandler::onServerClosed);
+        me.primaryuan.carpet.util.ShutdownGuard.run("玩家缩放状态", ScaleCommand::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("摸摸头状态", PatPatPlayersHandler::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("聊天惩罚状态", ChatPunishmentManager::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("假游戏设置", FakeGameSettings::onServerClosed);

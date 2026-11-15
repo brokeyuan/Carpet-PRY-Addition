@@ -63,7 +63,7 @@ public class MagicBrushCommand {
             // 规则关闭时整棵命令不可见（不显示、不可执行）
             dispatcher.register(Commands.literal("magicbrush")
                     .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.magicBrush))
-                    .executes(MagicBrushCommand::toggle)
+                    .executes(ctx -> showPanel(ctx.getSource()))
                     .then(PryActionPanel.register(dispatcher, "magicbrush", actions, MagicBrushCommand::showPanel))
                     .then(Commands.literal("on").executes(MagicBrushCommand::on))
                     .then(Commands.literal("off").executes(MagicBrushCommand::off))
@@ -122,8 +122,8 @@ public class MagicBrushCommand {
             return 0;
         }
         BrushSession session = MagicBrushManager.get(player);
-        source.sendSystemMessage(FakeGameUi.line(ServerI18n.tr("carpet.rule.magicBrush.name"), " ",
-                PryCommand.backButton()));
+        source.sendSystemMessage(FakeGameUi.line(ServerI18n.tr("carpet.rule.magicBrush.name"),
+                PryCommand.backButton(source)));
         if (session == null) {
             source.sendSystemMessage(CONTROLS.get(0).button("magicbrush"));
             return 1;
@@ -158,12 +158,6 @@ public class MagicBrushCommand {
                     Double.parseDouble(value) == Double.parseDouble(current)));
         }
         source.sendSystemMessage(row);
-    }
-
-    private static int toggle(CommandContext<CommandSourceStack> context) {
-        ServerPlayer player = CommandSupport.requirePlayer(context);
-        if (player == null) return 0;
-        return MagicBrushManager.get(player) == null ? on(context) : off(context);
     }
 
     private static int on(CommandContext<CommandSourceStack> context) {

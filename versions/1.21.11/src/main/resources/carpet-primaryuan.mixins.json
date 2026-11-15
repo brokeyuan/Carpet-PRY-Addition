@@ -38,6 +38,7 @@
     "rule.fakePlayerCommandExtensions.PlayerCommandExtensionsMixin",
     "rule.playerScale.PlayerMixin",
     "rule.playerScale.RangedAttributeMixin",
+    "rule.playerScale.ServerPlayerMixin",
     "rule.playerScalePhysics.PlayerMixin",
     "rule.playerScalePhysics.LivingEntityMixin",
     "rule.playerScaleLinkedEntities.ServerPlayerGameModeMixin",

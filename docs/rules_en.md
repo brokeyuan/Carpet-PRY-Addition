@@ -2,7 +2,7 @@
 
 > Mod ID: `carpet-pry-addition` | Version: `1.3.1`
 >
-> Total: **42 main rules** (`whoCalledMeSound` / `whoCalledMeHighlight` are companion rules)
+> Total: **43 main rules** (`whoCalledMeSound` / `whoCalledMeHighlight` are companion rules)
 >
 > **Tip: Use `Ctrl+F` to quickly find the rule you want**
 
@@ -10,11 +10,18 @@
 
 ## Rule Scope
 
-Feature rules and their command access levels are stored per world in `<world>/carpet.conf`. Independent server settings such as the transfer list are stored in versioned JSON files under `config/carpet-pry-addition/`.
+| Location | Contents |
+| --- | --- |
+| `<world>/carpet.conf` | Carpet rules and command permissions. Use `/carpet setDefault` to persist changes. |
+| `config/carpet-pry-addition/` | Transfer destinations (`tpto.json`), fake-game presets and access policies (`fake-games.json`), and fake-game player preferences (`fake-game-preferences.json`). Shared across worlds on a server. |
+| `<world>/carpet-pry-addition/` | Pearl stations, PvP and pat preferences, chat punishments, fake-game results, Magic Brush canvases, recordings and checkpoints, and the active scale generation (`player-scale.json`). Back up with the world. |
+| `<world>/playerdata/` | Fake-player clone snapshots (`<player>-clones.json`) and vanilla player data. |
+
+Mod-owned JSON files carry a schema version. Carpet manages `carpet.conf`.
 
 ## Command permissions
 
-Feature rules with commands default to `false`. Each rule offers Carpet's options in order: `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4`. For example, `/carpet playerHat false` disables hats, `true` or `0` allows all players, and `ops` uses Carpet's operator threshold. Numeric values set the minimum level. Use `/carpet setDefault playerHat ops` to keep a change across restarts. Administrative subcommands keep their own checks. `playerScale` and `peacefulPlayers` retain `self` and `everyone`. `patPatPlayers` retains `sneak`. Player replays and fake player scripts share recording tools. Phantom playback requires access under `playerReplay`.
+Feature rules with commands default to `false`. Each rule offers Carpet's options in order: `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4`. For example, `/carpet playerHat false` disables hats, `true` or `0` allows all players, and `ops` is equivalent to minimum level `2`. Numeric values set the minimum level. Use `/carpet setDefault playerHat ops` to keep a change across restarts. Administrative subcommands keep their own checks. `playerScale` and `peacefulPlayers` retain `self` and `everyone`. `patPatPlayers` retains `sneak`. Player replays and fake player scripts share recording tools. Phantom playback requires access under `playerReplay`.
 
 On upgrade, the previous server-wide permission is imported into each already-enabled feature rule for the save. A previous restriction takes precedence when a legacy mode and a restricted permission cannot be represented as one value.
 
@@ -488,7 +495,7 @@ When a chat message contains a player's name, the mentioned player gets a remind
 
 Matching is case-insensitive. In `true` mode, any substring matches, with longer names taking precedence (`timy` does not also notify `Tim`). In `mention` mode only `@name` matches. Mentioning yourself works; fake players are not notified.
 
-**Companion rules**: `whoCalledMeSound` defaults to `ding`; options are `true`, `false` (alias of `ding`), `ding`, `levelup`, `bell`, `pling` and `hit`. Sounds play three times, 6 ticks apart. `whoCalledMeHighlight` defaults to `aqua` and accepts all 16 vanilla colors, `rainbow` or `false`. `false` disables recoloring; unknown values, including old `none`, fall back to the default.
+**Companion rules**: `whoCalledMeSound` defaults to `ding`; options are `true` (alias of `ding`), `false` (silence), `ding`, `levelup`, `bell`, `pling` and `hit`. Sounds play three times, 6 ticks apart. `whoCalledMeHighlight` defaults to `aqua` and accepts all 16 vanilla colors, `rainbow` or `false`. `false` disables recoloring; unknown values, including old `none`, fall back to the default.
 
 Online player names are highlighted in player chat and the notification title. Other message styles are retained; system messages such as `/say` are unaffected. Titles fade in for 0.25 s, stay for 3 s, and fade out for 0.5 s. Long titles are cropped to 40 display-width units (CJK characters count as 2), retaining the first matched name. Decorated signed chat may carry an “unverified” badge; unsigned offline-mode chat is unaffected.
 
@@ -867,7 +874,7 @@ Records the actions of the creator or invited players (movement, rotation, pose,
 | Options | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | Categories | PRIMARYUAN, COMMAND |
 
-- Record: `/playereplay record [name]` opens the preparation page (self by default); `record begin` starts, `record pause/resume` controls, `record stop` saves, `record discard` discards.
+- Record: `/playerrecord record [name]` opens the preparation page (self by default); `record begin` starts, `record pause/resume` controls, `record stop` saves, `record discard` discards.
 - Participants: normal players invite online players and need consent; administrators can add directly without consent and may remove themselves to record others only. Unanswered preparation invites expire when recording starts; invitations may continue during recording and late joiners are recorded from their join tick.
 - Playback: `/playereplay start [name] [here]`, `startid <ID> [here]`, `loop`/`loopid`; `pause/resume/end <playback ID>` controls only your own viewer instance. Each viewer has an independent clock/pause/end; players not watching receive no phantom packets.
 - Lists show only recordings the player may access. Public recordings are visible to all players with the feature permission; private recordings only to the creator and administrators. Creators manage their own recordings, administrators manage all.
@@ -887,9 +894,13 @@ Hands one participant's recorded inputs (7 movement inputs, rotation, attack/dig
 | Options | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | Categories | PRIMARYUAN, BOT, COMMAND |
 
-- Record through the same preparation/recording/save flow as `/playereplay`; `/playerscript record [name]` is an alias for the shared entry.
+- Record through the same preparation/recording/save flow as `/playerrecord`; `/playerscript record [name]` is an alias for the shared entry.
 - Run: `/playerscript setup <recording ID>` selects a participant and configures bot name/count/infinite/round position; `run <recording ID>` auto-spawns a bot and `run <name> as <bot>` binds an online bot (not taken offline on stop).
 - Multi-participant recordings require participant selection first. Settings are isolated by operator, recording ID and participant UUID; single-participant recordings skip the extra step.
 - Scripts keep only the selected participant's real online segments, concatenated without offline gaps. At a segment boundary the previous tail frame is consumed by an entity tick first, then old continuous actions are released and the baseline rebuilt; no teleporting to recorded positions.
 - Refuse execution when there is no valid input, never claiming a complete replay. Control: `pause/resume/stop/status <bot>`; one bot runs only one script at a time.
 - Known limits: off-hand use/attack falls back to main hand; container GUI drags are not recorded; 1.21/1.21.1 emit no ordinary walking/jumping input, so only riding input is captured and `run` requires an explicit `force`.
+
+### pryPanel - PRY dashboard
+
+Defaults to `false`. Set it to one of `true / false / ops / 0 / 1 / 2 / 3 / 4` to control access to `/pry` and `/pry docx`. Feature panels follow their own rules.

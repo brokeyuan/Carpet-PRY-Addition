@@ -245,9 +245,9 @@ public class CarpetPrimaryuanSettings {
     // 谁在叫我名字高亮色（title 与聊天框一致）；false=不改变颜色，
     // rainbow=名字逐字符彩虹渐变
     @Rule(
-            options = {"rainbow", "gold", "yellow", "aqua", "green", "red", "blue", "light_purple",
+            options = {"false", "rainbow", "gold", "yellow", "aqua", "green", "red", "blue", "light_purple",
                     "dark_aqua", "dark_green", "dark_red", "dark_blue", "dark_purple", "white",
-                    "black", "gray", "dark_gray", "false"},
+                    "black", "gray", "dark_gray"},
             strict = false,
             categories = {PRIMARYUAN, SURVIVAL, FEATURE}
     )
@@ -302,4 +302,7 @@ public class CarpetPrimaryuanSettings {
             categories = {PRIMARYUAN, FEATURE, COMMAND, RuleCategory.COMMAND}
     )
     public static String magicBrush = "false";
+
+    @Rule(categories = {PRIMARYUAN, COMMAND, RuleCategory.COMMAND})
+    public static String pryPanel = "false";
 }

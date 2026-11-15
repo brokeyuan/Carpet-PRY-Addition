@@ -272,7 +272,9 @@ public class WhoCalledMeHandler {
             final float pitch = DING_PITCHES[i];
             final int delay = i * DING_INTERVAL_TICKS;
             ServerTickScheduler.registerDelayed(delay, server -> {
-                if (player.hasDisconnected()) {
+                if (player.hasDisconnected()
+                        || !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.whoCalledMe)
+                        || !soundOption.equals(CarpetPrimaryuanSettings.whoCalledMeSound)) {
                     return false;
                 }
                 sendSound(player, sound, pitch);

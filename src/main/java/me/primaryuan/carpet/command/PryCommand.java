@@ -45,7 +45,7 @@ public final class PryCommand {
         }
 
         String title() {
-            String key = id.equals("playereplay") ? "carpetprimaryuan.command.pry.recording"
+            String key = id.equals("playerrecord") ? "carpetprimaryuan.command.pry.recording"
                     : "carpet.rule." + rule + ".name";
             return ServerI18n.tr(key).getString();
         }
@@ -62,11 +62,12 @@ public final class PryCommand {
             new Toggle("patnod", "patPatPlayers", PatPatPlayersHandler::acceptsPat));
 
     private static final List<String> QUICK_PAGES = List.of(
-            "fakegame", "playereplay", "playerscript", "tpto", "tpp", "timer", "magicbrush", "hat",
+            "fakegame", "playerrecord", "playereplay", "playerscript", "tpto", "tpp", "timer", "magicbrush", "hat",
             "scale", "playerhead", "text", "chatpunish", "tptoset", "fakeclone", "brain", "sendto", "dropall");
 
     private static final List<Page> PAGES = List.of(
             new Page("fakegame", "fakeGames", "fakegame"),
+            new Page("playerrecord", "playerReplay", "playerrecord"),
             new Page("playereplay", "playerReplay", "playereplay"),
             new Page("playerscript", "fakePlayerScript", "playerscript"),
             new Page("tpto", "serverTransfer", "tpto"),
@@ -106,7 +107,8 @@ public final class PryCommand {
 
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            var root = Commands.literal("pry").executes(ctx -> showIndex(dispatcher, ctx.getSource()));
+            var root = Commands.literal("pry").requires(PryCommand::canOpen)
+                    .executes(ctx -> showIndex(dispatcher, ctx.getSource()));
             for (Page page : PAGES) {
                 if (hasSubmenu(page)) {
                     root.then(Commands.literal(page.id())
@@ -159,40 +161,56 @@ public final class PryCommand {
     }
 
     private static int showIndex(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source) {
-        MutableComponent buttons = Component.empty();
+        MutableComponent personal = Component.empty();
+        MutableComponent features = Component.empty();
+        MutableComponent management = Component.empty();
         ServerPlayer player = source.getPlayer();
         if (player != null) {
             for (Toggle toggle : TOGGLES) {
                 if (!canUse(dispatcher, source, toggle.command())) continue;
                 boolean enabled = toggle.active().test(player);
-                buttons.append(FakeGameUi.button(ruleTitle(toggle.rule()), "/pry toggle " + toggle.command(),
+                String title = ruleTitle(toggle.rule()) + " · " + label(enabled ? "on" : "off");
+                personal.append(FakeGameUi.button(title, "/pry toggle " + toggle.command(),
                         label(enabled ? "disable" : "enable"), enabled ? ChatFormatting.GREEN : ChatFormatting.GRAY));
             }
         }
         for (Page page : PAGES) {
             if (!QUICK_PAGES.contains(page.id()) || !canUse(dispatcher, source, page.command())) continue;
             if (page.id().equals("hat") && player == null) continue;
-            if (player == null && List.of("fakegame", "playereplay", "playerscript", "magicbrush").contains(page.id())) continue;
+            if (player == null && List.of("fakegame", "playerrecord", "playereplay", "playerscript", "magicbrush").contains(page.id())) continue;
             String target = switch (page.id()) {
-                case "timer", "magicbrush" -> "/" + page.command() + " panel";
-                case "tpp", "tptoset", "hat" -> "/" + page.command();
+                case "timer", "magicbrush", "tpp", "tptoset", "hat" -> "/" + page.command();
                 default -> hasSubmenu(page) ? "/pry " + page.id() : "/" + page.command();
             };
-            buttons.append(FakeGameUi.button(page.title(), target, target));
+            MutableComponent section = switch (page.id()) {
+                case "hat" -> personal;
+                case "chatpunish", "tptoset" -> management;
+                default -> features;
+            };
+            String title = page.id().equals("hat") ? label("swap_hat") : page.title();
+            section.append(FakeGameUi.button(title, target, null, ChatFormatting.AQUA));
         }
         if (canManageRules(dispatcher, source)) {
-            buttons.append(FakeGameUi.button(label("rules"), "/pry rules", null, ChatFormatting.GOLD));
+            management.append(FakeGameUi.button(label("rules"), "/pry rules", null, ChatFormatting.GOLD));
         }
-        buttons.append(FakeGameUi.button(label("docs"), "/pry docx", null, ChatFormatting.AQUA));
         source.sendSystemMessage(FakeGameUi.text(label("title"), ChatFormatting.GOLD));
-        source.sendSystemMessage(buttons);
+        showSection(source, "personal", personal);
+        showSection(source, "features", features);
+        showSection(source, "management", management);
+        source.sendSystemMessage(FakeGameUi.button(label("docs"), "/pry docx", null, ChatFormatting.AQUA));
         return 1;
+    }
+
+    private static void showSection(CommandSourceStack source, String key, MutableComponent buttons) {
+        if (!buttons.getSiblings().isEmpty()) {
+            source.sendSystemMessage(FakeGameUi.line(FakeGameUi.text(label(key), ChatFormatting.YELLOW), " ", buttons));
+        }
     }
 
     private static int openPage(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, Page page)
             throws CommandSyntaxException {
         return switch (page.id()) {
-            case "timer", "magicbrush" -> dispatcher.execute(page.command() + " panel", source);
+            case "timer", "magicbrush" -> dispatcher.execute(page.command(), source);
             default -> showPage(dispatcher, source, page);
         };
     }
@@ -212,7 +230,7 @@ public final class PryCommand {
         if (canManageRules(dispatcher, source)) {
             buttons.append(FakeGameUi.button(label("rules"), "/pry rules", null, ChatFormatting.GOLD));
         }
-        source.sendSystemMessage(FakeGameUi.line(label("docs"), " ", backButton()));
+        source.sendSystemMessage(FakeGameUi.line(label("docs"), backButton(source)));
         source.sendSystemMessage(buttons);
         return 1;
     }
@@ -273,7 +291,7 @@ public final class PryCommand {
 
     private static int showPage(CommandDispatcher<CommandSourceStack> dispatcher,
                                 CommandSourceStack source, Page page) {
-        source.sendSystemMessage(FakeGameUi.line(page.title(), " ", backButton()));
+        source.sendSystemMessage(FakeGameUi.line(page.title(), backButton(source)));
         MutableComponent buttons = Component.empty();
         if (page.command().startsWith("player ")) {
             String syntax = "/player <name> " + page.id();
@@ -321,7 +339,7 @@ public final class PryCommand {
     }
 
     private static int showRules(CommandSourceStack source) {
-        source.sendSystemMessage(FakeGameUi.line(label("rules"), " ", backButton()));
+        source.sendSystemMessage(FakeGameUi.line(label("rules"), backButton(source)));
         MutableComponent buttons = Component.empty();
         for (CarpetRule<?> rule : switchableRules()) {
             boolean enabled = !"false".equals(rule.value().toString());
@@ -360,8 +378,14 @@ public final class PryCommand {
         return showRules(source);
     }
 
-    static MutableComponent backButton() {
-        return FakeGameUi.button(label("back"), "/pry", null, ChatFormatting.GRAY);
+    static boolean canOpen(CommandSourceStack source) {
+        return CommandSupport.allowed(source, CarpetPrimaryuanSettings.pryPanel);
+    }
+
+    static MutableComponent backButton(CommandSourceStack source) {
+        return canOpen(source)
+                ? FakeGameUi.line(" ", FakeGameUi.button(label("back"), "/pry", null, ChatFormatting.GRAY))
+                : Component.empty();
     }
 
     private static MutableComponent docsBackButton() {

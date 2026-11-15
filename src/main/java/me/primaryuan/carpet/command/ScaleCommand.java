@@ -7,14 +7,22 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
+import me.primaryuan.carpet.handler.playerScale.PlayerScaleState;
 import me.primaryuan.carpet.i18n.ServerI18n;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -26,7 +34,7 @@ import java.util.concurrent.CompletableFuture;
  *       <value>              → 给自己设置（受 playerScaleMin/Max 限制）
  *       <value> <player>     → 给指定玩家设置（canModifyOther 权限）
  *     reset
- *       (无参数)             → 自己恢复 1.0
+ *       (无参数)             → 取消自己的缩放
  *       <player>             → 恢复指定玩家（canModifyOther 权限）
  *     info
  *       (无参数)             → 查看自己当前大小 + 允许范围
@@ -46,13 +54,17 @@ import java.util.concurrent.CompletableFuture;
  * 范围限制：
  *   - set 操作（含管理员调自己与调他人）受 playerScaleMin/Max 软边界限制；
  *     管理员需要更大范围时通过 /carpet playerScaleMin/Max 调整边界
- *   - reset 恒回默认 1.0，不受软边界限制
+ *   - reset 取消本指令的缩放，不受软边界限制
  *   - 硬边界仅要求 value > 0 且为有限值
  */
 public final class ScaleCommand {
 
     /** 默认 scale 值（reset 时使用） */
     private static final double DEFAULT_SCALE = 1.0;
+    private static final MathContext DISPLAY_PRECISION = new MathContext(12);
+    private static final String MODIFIER_NAMESPACE = "carpet-pry-addition";
+    private static final String MODIFIER_PATH = "player_scale/";
+    private static final PlayerScaleState SCALE_STATE = new PlayerScaleState();
 
     private ScaleCommand() {}
 
@@ -168,7 +180,7 @@ public final class ScaleCommand {
     }
 
     /**
-     * 软边界校验（仅约束 set；reset 恒回默认 1.0，不经过本校验）：
+     * 软边界校验（仅约束 set，reset 不经过本校验）：
      * value 超出 playerScaleMin/Max 时向来源发送提示并返回 true。
      * 软边界约束所有玩家（含管理员调自己与调他人）——管理员需要更大范围时，
      * 通过 /carpet playerScaleMin / playerScaleMax 调整边界本身。
@@ -204,7 +216,7 @@ public final class ScaleCommand {
     private static int resetSelfScale(CommandContext<CommandSourceStack> ctx) {
         ServerPlayer self = CommandSupport.requirePlayer(ctx);
         if (self == null) return 0;
-        return applyScale(self, DEFAULT_SCALE, ctx.getSource(), "reset", true);
+        return resetScale(self, ctx.getSource(), true);
     }
 
     private static int resetTargetScale(CommandContext<CommandSourceStack> ctx) {
@@ -219,7 +231,7 @@ public final class ScaleCommand {
             return 0;
         }
 
-        return applyScale(target, DEFAULT_SCALE, source, "reset", selfOperation);
+        return resetScale(target, source, selfOperation);
     }
 
     // ==================== info 自己 / 他人 ====================
@@ -254,7 +266,7 @@ public final class ScaleCommand {
      * @param self true=查询自己，附带允许范围；false=查询他人，仅显示当前大小
      */
     private static void sendInfo(ServerPlayer target, CommandSourceStack source, boolean self) {
-        double current = target.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.SCALE).getBaseValue();
+        double current = target.getAttribute(Attributes.SCALE).getValue();
         String currentStr = formatScale(current);
         String defaultStr = formatScale(DEFAULT_SCALE);
         if (self) {
@@ -276,7 +288,50 @@ public final class ScaleCommand {
         }
     }
 
-    // ==================== 核心：applyScale ====================
+    public static void onServerLoaded(MinecraftServer server) {
+        SCALE_STATE.attach(server);
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerScale)) {
+            SCALE_STATE.invalidate();
+        }
+    }
+
+    public static void onServerClosed() {
+        SCALE_STATE.detach();
+    }
+
+    public static void onRuleDisabled(MinecraftServer server) {
+        SCALE_STATE.invalidate();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            onPlayerDataLoaded(player);
+        }
+    }
+
+    public static void onPlayerDataLoaded(ServerPlayer player) {
+        clearScale(player.getAttribute(Attributes.SCALE), SCALE_STATE.generation());
+    }
+
+    private static boolean clearScale(AttributeInstance scale, UUID retainedGeneration) {
+        String retainedPath = MODIFIER_PATH + retainedGeneration;
+        boolean removed = false;
+        for (AttributeModifier modifier : List.copyOf(scale.getModifiers())) {
+            var id = modifier.id();
+            if (id.getNamespace().equals(MODIFIER_NAMESPACE) && id.getPath().startsWith(MODIFIER_PATH)
+                    && (retainedGeneration == null || !id.getPath().equals(retainedPath))) {
+                scale.removeModifier(modifier);
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    private static int resetScale(ServerPlayer target, CommandSourceStack source, boolean isSelf) {
+        AttributeInstance scale = target.getAttribute(Attributes.SCALE);
+        if (!clearScale(scale, null)) {
+            // 显式 reset 仍可恢复旧版 /scale 写入的原版基础值。
+            scale.setBaseValue(DEFAULT_SCALE);
+        }
+        return reportScale(target, scale.getValue(), source, "reset", isSelf);
+    }
 
     /**
      * @param target  被调整的玩家
@@ -287,10 +342,31 @@ public final class ScaleCommand {
      */
     private static int applyScale(ServerPlayer target, double value,
                                   CommandSourceStack source, String action, boolean isSelf) {
-        String valueStr = formatScale(value);
+        AttributeInstance scale = target.getAttribute(Attributes.SCALE);
+        double base = scale.getBaseValue();
+        double adjustment = value - base;
+        if (!Double.isFinite(adjustment) || !(base + adjustment > 0.0)) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.scale.unrepresentable", formatScale(value)));
+            return 0;
+        }
+        UUID generation = SCALE_STATE.ensureGeneration();
+        if (generation == null) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.scale.save_failed"));
+            return 0;
+        }
+        //#if MC >= 12111
+        var id = net.minecraft.resources.Identifier.fromNamespaceAndPath(MODIFIER_NAMESPACE, MODIFIER_PATH + generation);
+        //#else
+        //$$ var id = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(MODIFIER_NAMESPACE, MODIFIER_PATH + generation);
+        //#endif
+        clearScale(scale, null);
+        scale.addPermanentModifier(new AttributeModifier(id, adjustment, AttributeModifier.Operation.ADD_VALUE));
+        return reportScale(target, scale.getValue(), source, action, isSelf);
+    }
 
-        target.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.SCALE)
-                .setBaseValue(value);
+    private static int reportScale(ServerPlayer target, double value,
+                                   CommandSourceStack source, String action, boolean isSelf) {
+        String valueStr = formatScale(value);
         if (isSelf) {
             target.sendSystemMessage(ServerI18n.tr(
                     "carpetprimaryuan.command.scale." + action + "_self", valueStr));
@@ -315,10 +391,13 @@ public final class ScaleCommand {
     // ==================== 工具方法 ====================
 
     private static String formatScale(double value) {
+        if (!Double.isFinite(value)) {
+            return Double.toString(value);
+        }
         if (value == (long) value) {
             return Long.toString((long) value);
         }
-        return Double.toString(value);
+        return BigDecimal.valueOf(value).round(DISPLAY_PRECISION).stripTrailingZeros().toString();
     }
 
     /** 目标玩家是否为命令执行者本人 */

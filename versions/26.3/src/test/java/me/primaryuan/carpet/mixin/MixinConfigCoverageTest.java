@@ -33,6 +33,7 @@ class MixinConfigCoverageTest {
     private static final String CLONE_PREFIX = "rule.fakePlayerClones.";
     private static final String STANDING_ON_AIR_MIXIN =
             "rule.fixStandingOnAir.ServerGamePacketListenerMixin";
+    private static final String SCALE_PLAYER_LOAD_MIXIN = "rule.playerScale.ServerPlayerMixin";
 
     @Test
     void affectedVersionsInheritTheMainlineMixinSet() throws Exception {
@@ -70,6 +71,8 @@ class MixinConfigCoverageTest {
             Path config = configFor(root, version);
             if (Files.exists(config)) {
                 assertNoDuplicates(config);
+                assertTrue(readConfig(config).contains(SCALE_PLAYER_LOAD_MIXIN),
+                        version + " 缺玩家读档后的缩放清理");
             }
         }
         assertNoDuplicates(root.resolve(ROOT_CONFIG));

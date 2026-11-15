@@ -41,7 +41,7 @@ import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
 /**
- * /playereplay：两条回放规则共用的录制、列表、访问与幻影回放入口。
+ * /playerrecord 管理共用录像，/playereplay 管理幻影回放。
  * 根命令对所有玩家开放；管理操作、实例控制、脚本执行在服务端逐项鉴权。
  * 面板按钮只携带稳定录像 ID 与来源页码，点击时重新校验当前权限/任务状态。
  */
@@ -61,11 +61,12 @@ public final class PlayerReplayCommand
     {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
         {
-            var root = literal("playereplay")
+            var replay = literal("playereplay")
+                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .executes(PlayerReplayCommand::replayPanel);
+            var root = literal("playerrecord")
                     .requires(PlayerReplayCommand::canUse)
                     .executes(PlayerReplayCommand::mainPanel);
-
-            root.then(literal("panel").executes(PlayerReplayCommand::mainPanel));
 
             // ===== 录制：准备页 → 开始 =====
             var record = literal("record").executes(ctx -> prepare(ctx, null));
@@ -156,43 +157,43 @@ public final class PlayerReplayCommand
                             .executes(ctx -> startPlayback(ctx, StringArgumentType.getString(ctx, "名称"), false, false))
                             .then(literal("here")
                                     .executes(ctx -> startPlayback(ctx, StringArgumentType.getString(ctx, "名称"), true, false))));
-            root.then(start);
-            root.then(literal("startid")
+            replay.then(start);
+            replay.then(literal("startid")
                     .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("录像ID", StringArgumentType.string())
                     .suggests(PlayerReplayCommand::suggestRecordingIds)
                             .executes(ctx -> startPlaybackById(ctx, false, false))
                             .then(literal("here")
                                     .executes(ctx -> startPlaybackById(ctx, true, false)))));
-            root.then(literal("loop")
+            replay.then(literal("loop")
                     .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("名称", StringArgumentType.string())
                             .suggests(PlayerReplayCommand::suggestRecordingNames)
                             .executes(ctx -> startPlayback(ctx, StringArgumentType.getString(ctx, "名称"), false, true))));
-            root.then(literal("loopid")
+            replay.then(literal("loopid")
                     .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("录像ID", StringArgumentType.string())
                     .suggests(PlayerReplayCommand::suggestRecordingIds)
                             .executes(ctx -> startPlaybackById(ctx, false, true))));
-            root.then(literal("pause")
+            replay.then(literal("pause")
                     .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("回放ID", IntegerArgumentType.integer())
                             .suggests(PlayerReplayCommand::suggestPlaybackIds)
                             .executes(ctx -> pauseResume(ctx, IntegerArgumentType.getInteger(ctx, "回放ID"), true))));
-            root.then(literal("resume")
+            replay.then(literal("resume")
                     .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("回放ID", IntegerArgumentType.integer())
                             .suggests(PlayerReplayCommand::suggestPlaybackIds)
                             .executes(ctx -> pauseResume(ctx, IntegerArgumentType.getInteger(ctx, "回放ID"), false))));
-            root.then(literal("end")
+            replay.then(literal("end")
                     .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("回放ID", IntegerArgumentType.integer())
                             .suggests(PlayerReplayCommand::suggestPlaybackIds)
                             .executes(PlayerReplayCommand::endPlayback)));
-            root.then(literal("playings")
+            replay.then(literal("playings")
                     .requires(PlayerReplayCommand::canPlayPhantom)
                     .executes(PlayerReplayCommand::playingsPanel));
-            root.then(literal("endall")
+            replay.then(literal("endall")
                     .requires(PlayerReplayCommand::canPlayPhantom)
                     .executes(PlayerReplayCommand::endAll));
 
@@ -305,7 +306,12 @@ public final class PlayerReplayCommand
             deleteId.then(delConfirm);
             root.then(literal("delete").then(deleteId));
 
+            // 回放开启时，旧的 /playereplay 录制与列表子命令仍可使用。
+            root.getArguments().forEach(replay::then);
+            replay.then(literal("panel").executes(PlayerReplayCommand::replayPanel));
+            root.then(literal("panel").executes(PlayerReplayCommand::mainPanel));
             dispatcher.register(root);
+            dispatcher.register(replay);
         });
     }
 
@@ -397,7 +403,24 @@ public final class PlayerReplayCommand
             return 0;
         }
         sendMainPanel(player, false);
-        player.sendSystemMessage(PryCommand.backButton());
+        if (PryCommand.canOpen(ctx.getSource())) {
+            player.sendSystemMessage(PryCommand.backButton(ctx.getSource()));
+        }
+        return 1;
+    }
+
+    private static int replayPanel(CommandContext<CommandSourceStack> ctx)
+    {
+        ServerPlayer player = player(ctx);
+        if (player == null) return 0;
+        player.sendSystemMessage(ReplayUi.text("玩家回放", ChatFormatting.BOLD));
+        player.sendSystemMessage(ReplayUi.line(
+                ReplayUi.button("录像列表", "/playerrecord list", null, ChatFormatting.AQUA),
+                " ",
+                ReplayUi.button("播放中", "/playereplay playings", null, ChatFormatting.GREEN)));
+        if (PryCommand.canOpen(ctx.getSource())) {
+            player.sendSystemMessage(PryCommand.backButton(ctx.getSource()));
+        }
         return 1;
     }
 
@@ -406,11 +429,11 @@ public final class PlayerReplayCommand
         RecordingTask task = ownedTask(player);
         if (task == null)
         {
-            player.sendSystemMessage(ReplayUi.text("玩家回放", ChatFormatting.BOLD));
+            player.sendSystemMessage(ReplayUi.text("玩家录制", ChatFormatting.BOLD));
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.button("开始录制", "/playereplay record", "先选择录制对象，再开始采集", ChatFormatting.GREEN),
+                    ReplayUi.button("开始录制", "/playerrecord record", "先选择录制对象，再开始采集", ChatFormatting.GREEN),
                     " ",
-                    ReplayUi.button("录像列表", "/playereplay list", null, ChatFormatting.AQUA)));
+                    ReplayUi.button("录像列表", "/playerrecord list", null, ChatFormatting.AQUA)));
             return;
         }
         if (task.preparing())
@@ -428,7 +451,7 @@ public final class PlayerReplayCommand
         String self = task.roster.selfSelected() ? "自己" : "（未选择自己）";
         player.sendSystemMessage(ReplayUi.line(
                 "录制对象：", ReplayUi.text(self, ChatFormatting.WHITE), " ",
-                ReplayUi.button("修改", "/playereplay record objects", "邀请或添加在线玩家", ChatFormatting.YELLOW)));
+                ReplayUi.button("修改", "/playerrecord record objects", "邀请或添加在线玩家", ChatFormatting.YELLOW)));
         List<RecordingRoster.Entry> joined = new ArrayList<>();
         List<RecordingRoster.Entry> accepted = new ArrayList<>();
         List<RecordingRoster.Entry> invited = new ArrayList<>();
@@ -455,11 +478,11 @@ public final class PlayerReplayCommand
             player.sendSystemMessage(ReplayUi.gray("等待回复：" + names(invited) + "（开始时未回复的邀请失效）"));
         }
         player.sendSystemMessage(ReplayUi.line(
-                ReplayUi.button("开始", "/playereplay record begin", "只采集已加入者", ChatFormatting.GREEN),
+                ReplayUi.button("开始", "/playerrecord record begin", "只采集已加入者", ChatFormatting.GREEN),
                 " ",
-                ReplayUi.button("更多设置", "/playereplay record settings", "录制时长与访问范围", ChatFormatting.YELLOW),
+                ReplayUi.button("更多设置", "/playerrecord record settings", "录制时长与访问范围", ChatFormatting.YELLOW),
                 " ",
-                ReplayUi.button("返回", "/playereplay panel", null, ChatFormatting.GRAY)));
+                ReplayUi.button("返回", "/playerrecord", null, ChatFormatting.GRAY)));
     }
 
     private static String names(List<RecordingRoster.Entry> entries)
@@ -490,9 +513,9 @@ public final class PlayerReplayCommand
             player.sendSystemMessage(ReplayUi.gray("原因：" + (task.failure() == null ? "未知" : task.failure())
                     + "；数据仍保留，可重试"));
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.button("重试保存", "/playereplay record retry", null, ChatFormatting.GREEN),
+                    ReplayUi.button("重试保存", "/playerrecord record retry", null, ChatFormatting.GREEN),
                     " ",
-                    ReplayUi.button("放弃", "/playereplay record discard", "需二次确认", ChatFormatting.RED)));
+                    ReplayUi.button("放弃", "/playerrecord record discard", "需二次确认", ChatFormatting.RED)));
             return;
         }
         String title = task.paused() ? "录制已暂停：" : (fresh ? "录制已开始：" : "正在录制：");
@@ -501,26 +524,26 @@ public final class PlayerReplayCommand
         if (task.paused())
         {
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.button("继续", "/playereplay record resume", "重新同步输入状态并继续", ChatFormatting.GREEN),
+                    ReplayUi.button("继续", "/playerrecord record resume", "重新同步输入状态并继续", ChatFormatting.GREEN),
                     " ",
-                    ReplayUi.button("结束并保存", "/playereplay record stop", null, ChatFormatting.YELLOW),
+                    ReplayUi.button("结束并保存", "/playerrecord record stop", null, ChatFormatting.YELLOW),
                     " ",
-                    ReplayUi.button("放弃", "/playereplay record discard", "需二次确认", ChatFormatting.RED)));
+                    ReplayUi.button("放弃", "/playerrecord record discard", "需二次确认", ChatFormatting.RED)));
         }
         else
         {
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.button("暂停", "/playereplay record pause", "冻结共同时间轴", ChatFormatting.YELLOW),
+                    ReplayUi.button("暂停", "/playerrecord record pause", "冻结共同时间轴", ChatFormatting.YELLOW),
                     " ",
-                    ReplayUi.button("结束并保存", "/playereplay record stop", null, ChatFormatting.GREEN),
+                    ReplayUi.button("结束并保存", "/playerrecord record stop", null, ChatFormatting.GREEN),
                     " ",
-                    ReplayUi.button("放弃", "/playereplay record discard", "需二次确认", ChatFormatting.RED)));
+                    ReplayUi.button("放弃", "/playerrecord record discard", "需二次确认", ChatFormatting.RED)));
         }
         player.sendSystemMessage(ReplayUi.line(
-                ReplayUi.button("录制对象", "/playereplay record objects", "录制中仍可邀请；接受后从加入时刻录制",
+                ReplayUi.button("录制对象", "/playerrecord record objects", "录制中仍可邀请；接受后从加入时刻录制",
                         ChatFormatting.AQUA),
                 " ",
-                ReplayUi.button("设置", "/playereplay record settings", null, ChatFormatting.AQUA)));
+                ReplayUi.button("设置", "/playerrecord record settings", null, ChatFormatting.AQUA)));
     }
 
     // ==================== 准备与邀请 ====================
@@ -622,19 +645,19 @@ public final class PlayerReplayCommand
             if (e.state == RecordingRoster.State.INVITED)
             {
                 line.append(" ").append(ReplayUi.button("取消邀请",
-                        "/playereplay record uninvite " + e.uuid, null, ChatFormatting.YELLOW));
+                        "/playerrecord record uninvite " + e.uuid, null, ChatFormatting.YELLOW));
             }
             if (task.preparing() && e.joinMethod == ReplayParticipant.JoinMethod.OWNER)
             {
                 line.append(" ").append(ReplayUi.button("移除自己",
-                        "/playereplay record self off", "管理员可只录其他人", ChatFormatting.RED));
+                        "/playerrecord record self off", "管理员可只录其他人", ChatFormatting.RED));
             }
             player.sendSystemMessage(line);
         }
         if (task.preparing() && !task.roster.selfSelected())
         {
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.button("加入自己", "/playereplay record self on", null, ChatFormatting.GREEN)));
+                    ReplayUi.button("加入自己", "/playerrecord record self on", null, ChatFormatting.GREEN)));
         }
         player.sendSystemMessage(ReplayUi.gray("可邀请的在线玩家："));
         List<ServerPlayer> online = new ArrayList<>(server.getPlayerList().getPlayers());
@@ -658,13 +681,13 @@ public final class PlayerReplayCommand
             player.sendSystemMessage(ReplayUi.line(
                     ReplayUi.text(target.getName().getString(), ChatFormatting.WHITE), " ",
                     ReplayUi.button(isAdmin ? "直接添加" : "邀请",
-                            "/playereplay record invite " + target.getName().getString(),
+                            "/playerrecord record invite " + target.getName().getString(),
                             isAdmin ? "管理员直接录制，无需对方同意；对方会收到通知"
                                     : "对方同意后加入；开始只采集已加入者",
                             isAdmin ? ChatFormatting.RED : ChatFormatting.GREEN)));
         }
         player.sendSystemMessage(ReplayUi.line(ReplayUi.gray(" "),
-                ReplayUi.button("返回", task.preparing() ? "/playereplay panel" : "/playereplay record settings",
+                ReplayUi.button("返回", task.preparing() ? "/playerrecord" : "/playerrecord record settings",
                         null, ChatFormatting.GRAY)));
     }
 
@@ -802,17 +825,17 @@ public final class PlayerReplayCommand
                 ReplayUi.text(fmtDuration(task.configuredDurationTicks()), ChatFormatting.WHITE), " ",
                 task.roster.settingsLocked()
                         ? ReplayUi.gray("（已锁定）")
-                        : ReplayUi.suggest("修改", "/playereplay record duration ", "输入秒数回车", ChatFormatting.YELLOW)));
+                        : ReplayUi.suggest("修改", "/playerrecord record duration ", "输入秒数回车", ChatFormatting.YELLOW)));
         player.sendSystemMessage(ReplayUi.line("访问范围：",
                 ReplayUi.text(accessName(task.access()), ChatFormatting.WHITE), " ",
                 task.roster.settingsLocked()
                         ? ReplayUi.gray("（邀请发出后锁定；保存后可在详情页修改）")
-                        : ReplayUi.button("切换", "/playereplay record access "
+                        : ReplayUi.button("切换", "/playerrecord record access "
                                 + (task.access() == ReplayAccess.PUBLIC ? "private" : "public"),
                                 "邀请会按此条件说明", ChatFormatting.YELLOW)));
         player.sendSystemMessage(ReplayUi.gray("达到时长自动结束并保存；邀请中说明的时长与访问条件与实际一致"));
         player.sendSystemMessage(ReplayUi.line(ReplayUi.gray(" "),
-                ReplayUi.button("返回", "/playereplay panel", null, ChatFormatting.GRAY)));
+                ReplayUi.button("返回", "/playerrecord", null, ChatFormatting.GRAY)));
     }
 
     private static int setDuration(CommandContext<CommandSourceStack> ctx)
@@ -932,14 +955,14 @@ public final class PlayerReplayCommand
                         ReplayUi.text("保存成功", ChatFormatting.GREEN),
                         note == null ? null : ReplayUi.gray("（" + note + "）"),
                         " ",
-                        ReplayUi.button("录像列表", "/playereplay list", null, ChatFormatting.AQUA)));
+                        ReplayUi.button("录像列表", "/playerrecord list", null, ChatFormatting.AQUA)));
             }
             else
             {
                 player.sendSystemMessage(ReplayUi.text("保存失败：" + (note == null ? "限额/写入" : note),
                         ChatFormatting.RED));
                 player.sendSystemMessage(ReplayUi.line(
-                        ReplayUi.button("重试保存", "/playereplay record retry", null, ChatFormatting.GREEN)));
+                        ReplayUi.button("重试保存", "/playerrecord record retry", null, ChatFormatting.GREEN)));
             }
         });
         if (!accepted)
@@ -1016,10 +1039,10 @@ public final class PlayerReplayCommand
             player.sendSystemMessage(ReplayUi.line(
                     ReplayUi.text("确认放弃本次录制？", ChatFormatting.RED), " ",
                     ReplayUi.gray("已采集内容将删除且不可恢复"), " ",
-                    ReplayUi.button("确认放弃", "/playereplay record discard confirm " + task.id(),
+                    ReplayUi.button("确认放弃", "/playerrecord record discard confirm " + task.id(),
                             null, ChatFormatting.RED),
                     " ",
-                    ReplayUi.button("取消", "/playereplay panel", null, ChatFormatting.GRAY)));
+                    ReplayUi.button("取消", "/playerrecord", null, ChatFormatting.GRAY)));
             return 1;
         }
         ReplayRecorder.discard(task);
@@ -1244,7 +1267,7 @@ public final class PlayerReplayCommand
                 " ",
                 ReplayUi.button("刷新", "/playereplay playings", null, ChatFormatting.GRAY),
                 " ",
-                ReplayUi.button("返回", "/playereplay panel", null, ChatFormatting.GRAY)));
+                ReplayUi.button("返回", "/playereplay", null, ChatFormatting.GRAY)));
         return 1;
     }
 
@@ -1640,7 +1663,7 @@ public final class PlayerReplayCommand
         for (int i = (cur - 1) * PAGE_SIZE; i < Math.min(cur * PAGE_SIZE, all.size()); i++)
         {
             ReplayStorage.ReplayEntry e = all.get(i);
-            String click = "/playereplay info " + e.recordingId() + " " + from + " " + cur;
+            String click = "/playerrecord info " + e.recordingId() + " " + from + " " + cur;
             String hover = "点击查看操作"
                     + "\n录制者: " + e.ownerName()
                     + "\n访问范围: " + accessName(e.access())
@@ -1656,34 +1679,34 @@ public final class PlayerReplayCommand
             case "mine" -> "list mine";
             default -> "list";
         };
-        appendNav(nav, all.isEmpty() ? null : "/playereplay " + listCmd + " " + Math.max(1, cur - 1),
+        appendNav(nav, all.isEmpty() ? null : "/playerrecord " + listCmd + " " + Math.max(1, cur - 1),
                 cur > 1, "上一页");
-        appendNav(nav, all.isEmpty() ? null : "/playereplay " + listCmd + " " + Math.min(pages, cur + 1),
+        appendNav(nav, all.isEmpty() ? null : "/playerrecord " + listCmd + " " + Math.min(pages, cur + 1),
                 cur < pages, "下一页");
         player.sendSystemMessage(nav);
         var filters = ReplayUi.line();
         if (!"all".equals(from))
         {
-            filters.append(ReplayUi.button("全部", "/playereplay list 1", null, ChatFormatting.AQUA));
+            filters.append(ReplayUi.button("全部", "/playerrecord list 1", null, ChatFormatting.AQUA));
             filters.append(" ");
         }
         if (!"mine".equals(from))
         {
-            filters.append(ReplayUi.button("只看我的", "/playereplay list mine 1", null, ChatFormatting.AQUA));
+            filters.append(ReplayUi.button("只看我的", "/playerrecord list mine 1", null, ChatFormatting.AQUA));
             filters.append(" ");
         }
         if (!"fav".equals(from))
         {
-            filters.append(ReplayUi.button("收藏", "/playereplay favlist 1", null, ChatFormatting.AQUA));
+            filters.append(ReplayUi.button("收藏", "/playerrecord favlist 1", null, ChatFormatting.AQUA));
             filters.append(" ");
         }
-        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay))
+        if (canPlayPhantom(player.createCommandSourceStack()))
         {
             filters.append(ReplayUi.button("运行中的回放(" + PhantomEntityTracker.activeCount() + ")",
                     "/playereplay playings", null, ChatFormatting.AQUA));
             filters.append(" ");
         }
-        filters.append(ReplayUi.button("返回", "/playereplay panel", null, ChatFormatting.GRAY));
+        filters.append(ReplayUi.button("返回", "/playerrecord", null, ChatFormatting.GRAY));
         player.sendSystemMessage(filters);
     }
 
@@ -1757,7 +1780,7 @@ public final class PlayerReplayCommand
         {
             player.sendSystemMessage(ReplayUi.text("录像不存在或已损坏（请刷新列表）", ChatFormatting.RED));
             player.sendSystemMessage(ReplayUi.line(ReplayUi.button("返回列表",
-                    "/playereplay " + listCommand(from) + " " + Math.max(1, page), null, ChatFormatting.GRAY)));
+                    "/playerrecord " + listCommand(from) + " " + Math.max(1, page), null, ChatFormatting.GRAY)));
             return;
         }
         boolean isAdmin = admin(player);
@@ -1795,7 +1818,7 @@ public final class PlayerReplayCommand
         List<String> favorites = ReplayFavorites.list(server, player.getStringUUID());
         boolean faved = favorites != null && favorites.contains(id);
         var actions = ReplayUi.line();
-        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay))
+        if (canPlayPhantom(player.createCommandSourceStack()))
         {
             actions.append(ReplayUi.button("播放", "/playereplay startid " + id,
                     "以你自己的独立观看实例播放幻影", ChatFormatting.GREEN));
@@ -1814,27 +1837,27 @@ public final class PlayerReplayCommand
             actions.append(" ");
         }
         actions.append(faved
-                ? ReplayUi.button("取消收藏", "/playereplay unfav " + id + " " + from + " " + page,
+                ? ReplayUi.button("取消收藏", "/playerrecord unfav " + id + " " + from + " " + page,
                 "仅移除你自己的收藏引用", ChatFormatting.YELLOW)
-                : ReplayUi.button("收藏", "/playereplay fav " + id + " " + from + " " + page,
+                : ReplayUi.button("收藏", "/playerrecord fav " + id + " " + from + " " + page,
                 "收藏只保存引用，不授予管理权限", ChatFormatting.YELLOW));
         player.sendSystemMessage(actions);
 
         if (ReplayPermissions.canManage(data.metadata.ownerUuid, player.getStringUUID(), isAdmin))
         {
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.suggest("改名", "/playereplay rename " + id + " " + from + " " + page + " ",
+                    ReplayUi.suggest("改名", "/playerrecord rename " + id + " " + from + " " + page + " ",
                             "点击后补齐新名称回车", ChatFormatting.YELLOW), " ",
                     ReplayUi.button(data.metadata.access == ReplayAccess.PUBLIC ? "设为私有" : "设为公开",
-                            "/playereplay access " + id + " "
+                            "/playerrecord access " + id + " "
                                     + (data.metadata.access == ReplayAccess.PUBLIC ? "private" : "public")
                                     + " " + from + " " + page,
                             "保存后立即生效；旧按钮/收藏/设置页会重新校验", ChatFormatting.YELLOW), " ",
-                    ReplayUi.button("删除", "/playereplay delete " + id + " " + from + " " + page,
+                    ReplayUi.button("删除", "/playerrecord delete " + id + " " + from + " " + page,
                             "需二次确认，不可恢复", ChatFormatting.RED)));
         }
         player.sendSystemMessage(ReplayUi.line(ReplayUi.button("返回列表",
-                "/playereplay " + listCommand(from) + " " + Math.max(1, page), null, ChatFormatting.GRAY)));
+                "/playerrecord " + listCommand(from) + " " + Math.max(1, page), null, ChatFormatting.GRAY)));
     }
 
     private static String participantNames(ReplayData data)
@@ -1952,9 +1975,9 @@ public final class PlayerReplayCommand
                 ReplayUi.text("确认删除录像 " + data.metadata.name + "？", ChatFormatting.RED),
                 ReplayUi.gray("（不可恢复，收藏引用会失效）")));
         player.sendSystemMessage(ReplayUi.line(
-                ReplayUi.button("确认删除", "/playereplay delete " + id + " confirm " + from + " " + page,
+                ReplayUi.button("确认删除", "/playerrecord delete " + id + " confirm " + from + " " + page,
                         null, ChatFormatting.RED), " ",
-                ReplayUi.button("取消", "/playereplay info " + id + " " + from + " " + page,
+                ReplayUi.button("取消", "/playerrecord info " + id + " " + from + " " + page,
                         null, ChatFormatting.GRAY)));
         return 1;
     }

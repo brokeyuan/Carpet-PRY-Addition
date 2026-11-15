@@ -38,7 +38,7 @@
 
 ## /pry feature menu
 
-`/pry` opens the main feature panel, with buttons that wrap to the chat width. PVP, riding, pickup, pat preferences and hats can be toggled or used directly. Green means enabled and gray means disabled. Disabling a feature hides its entry. Fake games, replay, fake-player scripts, timers and the magic brush each have a one-click panel; timer and brush details also open through `/timer panel` and `/magicbrush panel`. The last button opens Docs (`/pry docx`) with rule descriptions, current and default values, and common command syntax. Players who can edit Carpet rules can toggle boolean rules or open the Carpet options of a command rule. Use `/carpet setDefault` to keep changes across restarts. See the [rule guide](rules_en.md#command-permissions) for access settings.
+The dashboard is off by default. Enable it with `/carpet pryPanel true` or set a permission level on that rule. It shows personal controls, feature panels and administration in that order, omitting empty sections. Green means on and gray means off. Open feature panels with their main commands, including `/timer` and `/magicbrush`. Use `/timer status` for timer status and `/magicbrush on` or `/magicbrush off` to switch painting mode. The last button opens `/pry docx`.
 
 ## Fake Player Pearl Teleport Commands
 
@@ -553,7 +553,7 @@ scale
     <value>                     # Set scale for self (bounded by playerScaleMin/Max)
     <value> <player>            # Set scale for target player (OP / everyone; not available in self mode)
   reset
-    (no args)                   # Reset own scale to 1.0
+    (no args)                   # Clear your own scale override
     <player>                    # Reset target player's scale (OP / everyone; not available in self mode)
   info
     (no args)                   # View own current scale + allowed range
@@ -565,7 +565,7 @@ scale
 ```
 /scale set <value>                 # Player adjusts own scale (range limited)
 /scale set <value> <player>        # Adjust target player (permission: OP / everyone; rejected in self mode)
-/scale reset                       # Reset own scale to 1.0
+/scale reset                       # Clear your own scale override
 /scale reset <player>              # Reset target player (permission: OP / everyone; rejected in self mode)
 /scale info                        # View own scale + allowed range + current mode
 /scale info <player>               # View target player's current scale (rejected in self mode)
@@ -586,6 +586,8 @@ scale
 #### Range Control
 
 - Hard bound: value must be finite and greater than 0, applied uniformly to all paths
+Disabling `playerScale` clears scaling owned by this version of the mod. Offline players lose the old modifier when they rejoin, even if the rule has been enabled again. Older versions wrote the vanilla base value directly. Administrators can use `/scale reset <player>` to restore it for affected players.
+
 - `playerScaleMin` (default 0.1): minimum allowed value for all players
 - `playerScaleMax` (default 1.5): maximum allowed value for all players
 - The soft bounds apply to everyone (including admins, on self and on others); admins who need a wider range can adjust the bounds themselves via `/carpet playerScaleMin` / `/carpet playerScaleMax`
@@ -1189,31 +1191,32 @@ Commands, private messages and system messages are unaffected; with the rule off
 #### Syntax
 
 ```
-/playereplay                                  # main panel (start recording / recording list)
-/playereplay record [name] | on [name]        # preparation page (self by default)
-/playereplay record begin                     # start capturing joined participants
-/playereplay record objects                   # invite / direct-add / remove self
-/playereplay record invite <player>           # normal invite; administrators add directly
-/playereplay record uninvite <player UUID>    # cancel an unanswered invite
-/playereplay record self on|off               # include/remove self
-/playereplay record settings                  # duration and access
-/playereplay record duration <seconds>        # adjust duration within server limit
-/playereplay record access public|private     # access (locked after an invite)
-/playereplay record pause|resume              # pause/resume shared timeline
-/playereplay record stop | stop               # stop and save
-/playereplay record retry                     # retry a failed save
-/playereplay record leave                     # normal invitee leaves; direct-added players cannot
-/playereplay record discard [confirm <task ID>]
-/playereplay invite accept|deny <task ID> <token>
+/playerrecord                                 # recording panel: start recording and browse recordings
+/playereplay                                   # phantom playback panel: recordings and active playback
+/playerrecord record [name] | on [name]        # preparation page (self by default)
+/playerrecord record begin                     # start capturing joined participants
+/playerrecord record objects                   # invite / direct-add / remove self
+/playerrecord record invite <player>           # normal invite; administrators add directly
+/playerrecord record uninvite <player UUID>    # cancel an unanswered invite
+/playerrecord record self on|off               # include/remove self
+/playerrecord record settings                  # duration and access
+/playerrecord record duration <seconds>        # adjust duration within server limit
+/playerrecord record access public|private     # access (locked after an invite)
+/playerrecord record pause|resume              # pause/resume shared timeline
+/playerrecord record stop | stop               # stop and save
+/playerrecord record retry                     # retry a failed save
+/playerrecord record leave                     # normal invitee leaves; direct-added players cannot
+/playerrecord record discard [confirm <task ID>]
+/playerrecord invite accept|deny <task ID> <token>
 /playereplay start [name] [here] | startid <ID> [here]
 /playereplay loop <name> | loopid <ID>
 /playereplay pause|resume|end <playback ID> | playings | endall
-/playereplay list [page] | list mine [page] | favlist [page]
-/playereplay info <ID> [source] [page]
-/playereplay rename <ID> <new name>           # creator/administrator
-/playereplay access <ID> public|private       # creator/administrator
-/playereplay fav <ID> | unfav <ID>            # personal reference only
-/playereplay delete <ID> confirm
+/playerrecord list [page] | list mine [page] | favlist [page]
+/playerrecord info <ID> [source] [page]
+/playerrecord rename <ID> <new name>           # creator/administrator
+/playerrecord access <ID> public|private       # creator/administrator
+/playerrecord fav <ID> | unfav <ID>            # personal reference only
+/playerrecord delete <ID> confirm
 /playereplay panel
 ```
 
@@ -1223,7 +1226,7 @@ Recording ID, task ID and participant UUID accept either the internal value or a
 
 #### Permissions
 
-- Root command: all players, with `playerReplay` or `fakePlayerScript` enabled.
+- `/playerrecord` is available to players who meet the permission for either `playerReplay` or `fakePlayerScript`. `/playereplay` requires its own rule and keeps the old recording and list subcommands for those players.
 - Recording/list/playback/favorites: checked against the recording's access. Public recordings are available to all players with the feature permission; private recordings only to the creator and administrators.
 - Rename/access/delete: creator or level-2 administrator; being recorded never grants management rights.
 - Phantom playback/control requires `playerReplay`; `pause/resume/end` only control your own viewer instance, administrators may control all.
@@ -1235,7 +1238,7 @@ Both rules share one recording, storage, list and permission system. `record` op
 
 One recording has one shared timeline; each participant owns independent visual/input tracks and online segments. A normal logout records the leave tick and hides the phantom; participants with an active relationship reconnect by UUID at the current tick, with no line drawn across the gap. A normal invitee who actively leaves does not auto-resume. The creator going offline does not end the task. Pausing freezes the shared timeline; resume rebuilds input/slot/equipment baselines and starts a new segment without backfilling paused clicks.
 
-The idle main panel keeps only “玩家回放”, “开始录制” and “录像列表”. Running playback controls live in the list footer or the `playings` subpage. During recording the panel shows participants and pause/stop/discard/objects/settings buttons; effective duration is shown on the action bar. Each list row is one clickable line formatted as `name · yyyy/MM/dd · HH:mm:ss · mm:ss`, with public/private filters, “mine only”, favorites and pagination; detail pages preserve source page.
+The shared recording panel links to recording and the recording list. The phantom playback panel links to the recording list and active playbacks. During recording the panel shows participants and pause/stop/discard/objects/settings buttons; effective duration is shown on the action bar. Each list row is one clickable line formatted as `name · yyyy/MM/dd · HH:mm:ss · mm:ss`, with public/private filters, “mine only”, favorites and pagination; detail pages preserve source page.
 
 #### Limits
 

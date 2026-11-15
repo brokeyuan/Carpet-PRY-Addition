@@ -84,7 +84,7 @@ public final class TimerCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("timer")
                     .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.countdown))
-                    .executes(TimerCommand::executeRoot)
+                    .executes(ctx -> showPanel(ctx.getSource()))
                     .then(Commands.literal("down")
                             .then(timeNode(TimerCommand::executeDown)
                                     .then(optionsNode(TimerMode.DOWN))))
@@ -122,8 +122,8 @@ public final class TimerCommand {
 
     private static int showPanel(CommandSourceStack source) {
         CountdownManager manager = CountdownManager.get();
-        source.sendSystemMessage(FakeGameUi.line(ServerI18n.tr("carpet.rule.countdown.name"), " ",
-                PryCommand.backButton()));
+        source.sendSystemMessage(FakeGameUi.line(ServerI18n.tr("carpet.rule.countdown.name"),
+                PryCommand.backButton(source)));
         if (manager.state() == CountdownSession.State.IDLE || manager.state() == CountdownSession.State.RESULT) {
             MutableComponent choices = Component.empty().append(START.getFirst().button("timer"));
             for (var action : START.subList(1, START.size())) {
@@ -390,24 +390,6 @@ public final class TimerCommand {
                 && !(player instanceof carpet.patches.EntityPlayerMPFake)
                 ? player.getUUID()
                 : null;
-    }
-
-    private static int executeRoot(CommandContext<CommandSourceStack> ctx) {
-        CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
-            return 0;
-        }
-        CountdownManager manager = CountdownManager.get();
-        if (manager.hasActiveSession()) {
-            sendBriefStatus(source, manager);
-            return 1;
-        }
-        source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.timer.examples"), false);
-        if (manager.lastResult() != null) {
-            source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.timer.last_result",
-                    manager.lastResult()), false);
-        }
-        return 1;
     }
 
     private static int executePause(CommandContext<CommandSourceStack> ctx) {
