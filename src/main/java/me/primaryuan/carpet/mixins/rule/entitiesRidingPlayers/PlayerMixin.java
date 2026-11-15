@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class PlayerMixin {
     @Inject(method = "tick", at = @At("TAIL"))
     private void ridingPlayers$onTick(CallbackInfo callbackInfo) {
-        if (CarpetPrimaryuanSettings.ridingPlayers || CarpetPrimaryuanSettings.pickupPlayers) {
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
             EntitiesRidingPlayersHandler.onPlayerTick((Player) (Object) this);
         }
     }

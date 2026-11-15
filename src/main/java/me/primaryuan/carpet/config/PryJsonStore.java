@@ -12,7 +12,9 @@ import org.apache.logging.log4j.Logger;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -22,7 +24,7 @@ import java.nio.file.StandardCopyOption;
  *
  * <p>文件格式为 {@code {"version": N, "data": {...}}} 信封。version 高于当前版本
  * 按只读处理（内存用默认值且绝不回写，降级运行旧版模组不破坏新格式文件）；
- * 低于当前版本沿 {@link #migrate} 逐级升版并立即回写；旧平铺文件（无信封、
+ * 低于当前版本沿 {@link #migrate} 逐级升版，在下一次保存时写入；旧平铺文件（无信封、
  * 位于 config/ 根目录的 v0 文件）经 {@link #fromLegacy} 收编到新路径后改名 .bak。</p>
  *
  * <p>作用域：GLOBAL → {@code config/carpet-pry-addition/<file>}（跟随服务器）；
@@ -32,7 +34,7 @@ import java.nio.file.StandardCopyOption;
  */
 public abstract class PryJsonStore {
     protected static final Logger LOGGER = LogManager.getLogger("CarpetPrimaryuan");
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
 
     /** 两种作用域共用的目录名 */
     public static final String FOLDER = "carpet-pry-addition";
@@ -49,6 +51,7 @@ public abstract class PryJsonStore {
     /** 本次加载是否失败（坏文件/丢失 data）；失败后首次保存先备份原文件再覆盖 */
     private boolean loadFailed;
     private boolean corruptBackedUp;
+    private Path pendingLegacyArchive;
 
     /**
      * @param tag            日志前缀（如 "TPP"）
@@ -67,7 +70,7 @@ public abstract class PryJsonStore {
     }
 
     /** 旧平铺文件路径（config/ 根目录）；无旧格式返回 null */
-    private Path legacyPath() {
+    protected Path legacyPath() {
         return legacyFileName == null ? null
                 : FabricLoader.getInstance().getConfigDir().resolve(legacyFileName);
     }
@@ -95,9 +98,14 @@ public abstract class PryJsonStore {
         this.readOnly = false;
         this.loadFailed = false;
         this.corruptBackedUp = false;
+        this.pendingLegacyArchive = null;
         Path file = filePath();
-        Path legacy = legacyPath();
+        if (file == null) {
+            clearData();
+            return;
+        }
         if (Files.notExists(file)) {
+            Path legacy = legacyPath();
             if (legacy != null && Files.exists(legacy)) {
                 migrateLegacyFile(legacy);
             } else {
@@ -115,10 +123,16 @@ public abstract class PryJsonStore {
         readOnly = false;
         loadFailed = false;
         corruptBackedUp = false;
+        pendingLegacyArchive = null;
     }
 
     /** 持久化当前内存态（信封 + 原子写）；返回是否真正写入成功。 */
     public final synchronized boolean save() {
+        return saveData(collectData());
+    }
+
+    /** 写入已校验的候选数据。调用方可在保存成功后再发布内存状态。 */
+    protected final synchronized boolean saveData(JsonObject data) {
         Path file = filePath();
         if (file == null) {
             LOGGER.error("[{}] Save skipped: not attached to a server", tag);
@@ -137,10 +151,14 @@ public abstract class PryJsonStore {
             }
             corruptBackedUp = true;
         }
-        JsonObject root = new JsonObject();
-        root.addProperty("version", version);
-        root.add("data", collectData());
-        return writeFile(file, root);
+        if (!writeFile(file, data)) {
+            return false;
+        }
+        if (pendingLegacyArchive != null) {
+            archiveLegacyFile(pendingLegacyArchive, file);
+            pendingLegacyArchive = null;
+        }
+        return true;
     }
 
     public final synchronized boolean isReadOnly() {
@@ -165,14 +183,21 @@ public abstract class PryJsonStore {
         try {
             int fileVersion;
             JsonObject data;
-            if (root.has("version") && root.get("version").isJsonPrimitive()) {
-                fileVersion = root.get("version").getAsInt();
-                if (fileVersion > version) {
+            if (root.has("version")) {
+                if (!root.get("version").isJsonPrimitive()) {
+                    throw new IllegalArgumentException("Config version must be a number");
+                }
+                BigDecimal declaredVersion = root.get("version").getAsBigDecimal();
+                if (declaredVersion.compareTo(BigDecimal.valueOf(version)) > 0) {
                     LOGGER.error("[{}] Config version {} is newer than supported {} (downgraded mod?), "
-                            + "using defaults; file untouched", tag, fileVersion, version);
+                            + "using defaults; file untouched", tag, declaredVersion, version);
                     readOnly = true;
                     clearData();
                     return;
+                }
+                fileVersion = declaredVersion.intValueExact();
+                if (fileVersion < 0) {
+                    throw new IllegalArgumentException("Negative config version: " + fileVersion);
                 }
                 data = root.getAsJsonObject("data");
                 if (data == null) {
@@ -233,23 +258,31 @@ public abstract class PryJsonStore {
             if (file == null) {
                 return;
             }
-            JsonObject root = new JsonObject();
-            root.addProperty("version", version);
-            root.add("data", data);
-            writeFile(file, root);
-            try {
-                Files.move(legacyFile, legacyFile.resolveSibling(legacyFile.getFileName() + ".bak"),
-                        StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException e) {
-                // 走到这里说明新文件已写入成功（改名在写入之后），下次启动加载新文件、
-                // 不会再收编；旧文件滞留原地，仅提示手动清理
-                LOGGER.warn("[{}] Legacy config migrated but rename failed; legacy file kept at {}, "
-                        + "safe to delete manually", tag, legacyFile, e);
+            if (!writeFile(file, data)) {
+                pendingLegacyArchive = legacyFile;
+                return;
             }
-            LOGGER.info("[{}] Migrated legacy config {} -> {}", tag, legacyFile, file);
+            archiveLegacyFile(legacyFile, file);
         } catch (Exception e) {
             LOGGER.error("[{}] Legacy config migration failed, using defaults; legacy file untouched", tag, e);
             clearData();
+        }
+    }
+
+    private void archiveLegacyFile(Path legacyFile, Path currentFile) {
+        for (int index = 0; ; index++) {
+            String suffix = index == 0 ? ".bak" : "." + index + ".bak";
+            Path backup = legacyFile.resolveSibling(legacyFile.getFileName() + suffix);
+            try {
+                Files.move(legacyFile, backup);
+                LOGGER.info("[{}] Migrated legacy config {} -> {}, archived at {}", tag, legacyFile, currentFile, backup);
+                return;
+            } catch (FileAlreadyExistsException e) {
+                // 保留此前的备份，尝试下一个文件名。
+            } catch (IOException e) {
+                LOGGER.warn("[{}] Legacy config migrated but rename failed; legacy file kept at {}", tag, legacyFile, e);
+                return;
+            }
         }
     }
 
@@ -264,12 +297,11 @@ public abstract class PryJsonStore {
     }
 
     /** 原子写：先写临时文件再原子替换，避免写一半崩溃/断电留下损坏的 JSON（统一 UTF-8） */
-    private boolean writeFile(Path file, JsonObject root) {
-        if (!writeFileAtomic(file, root)) {
-            LOGGER.error("[{}] Failed to save {}", tag, file);
-            return false;
-        }
-        return true;
+    private boolean writeFile(Path file, JsonObject data) {
+        JsonObject root = new JsonObject();
+        root.addProperty("version", version);
+        root.add("data", data);
+        return writeFileAtomic(file, root);
     }
 
     /**
@@ -309,7 +341,7 @@ public abstract class PryJsonStore {
                 Files.copy(file, target);
                 LOGGER.info("[{}] Backed up {} -> {}", tag, file, target);
                 return true;
-            } catch (java.nio.file.FileAlreadyExistsException e) {
+            } catch (FileAlreadyExistsException e) {
                 // 时间戳撞车：递增序号重试，保证不覆盖旧备份
             } catch (IOException e) {
                 LOGGER.error("[{}] Failed to back up {} -> {}", tag, file, target, e);

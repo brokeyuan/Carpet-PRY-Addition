@@ -42,7 +42,7 @@ public final class PlayerSendtoCommandExtension {
      */
     public static LiteralArgumentBuilder<CommandSourceStack> buildSendtoNode() {
         LiteralArgumentBuilder<CommandSourceStack> root = FrequencyCommandTree.build("sendto", new SendtoHandler())
-                .requires(source -> CarpetPrimaryuanSettings.fakePlayerSendto);
+                .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerSendto));
         // <target>：建立 源假人 → 目标假人 的链接并立即开始转移（默认 continuous）
         root.then(Commands.argument("target", StringArgumentType.word())
                 .suggests(PlayerSendtoCommandExtension::suggestFakeTargets)

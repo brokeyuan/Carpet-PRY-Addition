@@ -15,6 +15,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -88,7 +89,16 @@ public final class ReplayStorage
 
     public static Path file(MinecraftServer server, String recordingId)
     {
-        return dir(server, RECORDINGS).resolve(recordingId + SUFFIX);
+        return recordingFile(dir(server, RECORDINGS), recordingId);
+    }
+
+    private static Path recordingFile(Path directory, String recordingId)
+    {
+        if (!ReplayNames.isValidId(recordingId))
+        {
+            throw new IllegalArgumentException("录像标识非法");
+        }
+        return directory.resolve(recordingId + SUFFIX);
     }
 
     public static Path dir(MinecraftServer server, String child)
@@ -103,8 +113,12 @@ public final class ReplayStorage
 
     public static List<ReplayEntry> listAll(MinecraftServer server)
     {
+        return listAll(dir(server, RECORDINGS));
+    }
+
+    private static List<ReplayEntry> listAll(Path d)
+    {
         List<ReplayEntry> out = new ArrayList<>();
-        Path d = dir(server, RECORDINGS);
         if (!Files.isDirectory(d))
         {
             return out;
@@ -143,6 +157,10 @@ public final class ReplayStorage
 
     public static ReplayEntry entry(MinecraftServer server, String recordingId)
     {
+        if (!ReplayNames.isValidId(recordingId))
+        {
+            return null;
+        }
         Path p = file(server, recordingId);
         return Files.isRegularFile(p) ? readEntry(p) : null;
     }
@@ -172,7 +190,7 @@ public final class ReplayStorage
             in.readFloat();
             in.readFloat();
             boolean recovered = in.readBoolean();
-            if (id.isEmpty() || duration <= 0 || duration > ReplayLimits.MAX_DURATION_TICKS)
+            if (!ReplayNames.isValidId(id) || duration <= 0 || duration > ReplayLimits.MAX_DURATION_TICKS)
             {
                 return null;
             }
@@ -244,9 +262,14 @@ public final class ReplayStorage
 
     public static boolean nameExists(MinecraftServer server, String ownerUuid, String name, String exceptId)
     {
-        for (ReplayEntry e : listOwned(server, ownerUuid))
+        return nameExists(dir(server, RECORDINGS), ownerUuid, name, exceptId);
+    }
+
+    private static boolean nameExists(Path recordings, String ownerUuid, String name, String exceptId)
+    {
+        for (ReplayEntry e : listAll(recordings))
         {
-            if (e.name().equals(name) && !e.recordingId().equals(exceptId))
+            if (e.ownerUuid().equals(ownerUuid) && e.name().equals(name) && !e.recordingId().equals(exceptId))
             {
                 return true;
             }
@@ -537,13 +560,7 @@ public final class ReplayStorage
         }
         try
         {
-            long size = Files.size(target);
-            if (size > ReplayLimits.MAX_FILE_BYTES)
-            {
-                LOGGER.error("[replay] 录像超过大小上限，拒绝载入: {} ({} 字节)", target, size);
-                return null;
-            }
-            return ReplayCodec.decode(Files.readAllBytes(target));
+            return readRecording(target);
         }
         catch (ReplayFormatException e)
         {
@@ -611,11 +628,15 @@ public final class ReplayStorage
 
     private static Path checkpointFile(MinecraftServer server, String id)
     {
-        return dir(server, CHECKPOINTS).resolve(id + SUFFIX);
+        return recordingFile(dir(server, CHECKPOINTS), id);
     }
 
     public static void deleteCheckpoint(MinecraftServer server, String id)
     {
+        if (!ReplayNames.isValidId(id))
+        {
+            return;
+        }
         try
         {
             Files.deleteIfExists(checkpointFile(server, id));
@@ -632,35 +653,42 @@ public final class ReplayStorage
      */
     public static int recoverCheckpoints(MinecraftServer server)
     {
-        Path d = dir(server, CHECKPOINTS);
-        if (!Files.isDirectory(d))
+        return recoverCheckpoints(dir(server, CHECKPOINTS), dir(server, RECORDINGS));
+    }
+
+    static int recoverCheckpoints(Path checkpoints, Path recordings)
+    {
+        if (!Files.isDirectory(checkpoints))
         {
             return 0;
         }
         int recovered = 0;
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(d, "*" + SUFFIX))
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(checkpoints, "*" + SUFFIX))
         {
             for (Path p : stream)
             {
                 try
                 {
-                    ReplayData probe = ReplayCodec.decode(Files.readAllBytes(p));
+                    if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                    {
+                        continue;
+                    }
+                    ReplayData data = readRecording(p);
+                    Path target = recordingFile(recordings, data.metadata.recordingId);
                     // 正式录像已存在说明检查点只是迟到写入的旧快照，不能用它覆盖新内容
-                    if (Files.isRegularFile(file(server, probe.metadata.recordingId)))
+                    if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS))
                     {
                         Files.deleteIfExists(p);
                         continue;
                     }
-                    byte[] bytes = Files.readAllBytes(p);
-                    ReplayData data = ReplayCodec.decode(bytes);
                     data.metadata.recoveredFromCrash = true;
                     data.diagnostics.captureLimitations.add(
                             "服务器异常中断：本录像恢复自最近一次自动检查点，可能缺少最后一段");
-                    if (nameExists(server, data.metadata.ownerUuid, data.metadata.name, data.metadata.recordingId))
+                    if (nameExists(recordings, data.metadata.ownerUuid, data.metadata.name, data.metadata.recordingId))
                     {
                         data.metadata.name = data.metadata.name + "-恢复";
                     }
-                    if (writeAtomic(file(server, data.metadata.recordingId), data))
+                    if (writeRecording(target, data, false))
                     {
                         Files.deleteIfExists(p);
                         recovered++;
@@ -680,6 +708,24 @@ public final class ReplayStorage
     }
 
     // ==================== IO 工具 ====================
+
+    private static ReplayData readRecording(Path file) throws IOException, ReplayFormatException
+    {
+        if (Files.size(file) > ReplayLimits.MAX_FILE_BYTES)
+        {
+            throw new ReplayFormatException("录像超过大小上限");
+        }
+        try (var input = Files.newInputStream(file))
+        {
+            // 文件可能在检查大小后变更，读取本身也必须有界。
+            ReplayData data = ReplayCodec.decode(input.readNBytes(ReplayLimits.MAX_FILE_BYTES + 1));
+            if (!ReplayNames.isValidId(data.metadata.recordingId))
+            {
+                throw new ReplayFormatException("录像标识非法");
+            }
+            return data;
+        }
+    }
 
     /** 等待已排队写入完成（正常停服用，不依赖守护线程碰巧跑完） */
     public static void flushBlocking()
@@ -722,6 +768,12 @@ public final class ReplayStorage
 
     private static boolean writeAtomic(Path target, ReplayData data)
     {
+        return writeRecording(target, data, true);
+    }
+
+    private static boolean writeRecording(Path target, ReplayData data, boolean replaceExisting)
+    {
+        Path tmp = null;
         try
         {
             byte[] bytes = ReplayCodec.encode(data);
@@ -731,9 +783,21 @@ public final class ReplayStorage
                 return false;
             }
             Files.createDirectories(target.getParent());
-            Path tmp = target.resolveSibling(target.getFileName() + ".tmp-" + System.nanoTime());
+            tmp = Files.createTempFile(target.getParent(), target.getFileName() + ".tmp-", "");
             Files.write(tmp, bytes);
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            synchronized (ReplayStorage.class)
+            {
+                if (replaceExisting)
+                {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                }
+                else
+                {
+                    // 恢复时禁止替换；ATOMIC_MOVE 在目标存在时允许覆盖，不能用于此分支。
+                    Files.move(tmp, target);
+                }
+                tmp = null;
+            }
             return true;
         }
         catch (IOException e)
@@ -745,6 +809,20 @@ public final class ReplayStorage
         {
             LOGGER.error("[replay] 录像编码异常，保存放弃: {}", target, e);
             return false;
+        }
+        finally
+        {
+            if (tmp != null)
+            {
+                try
+                {
+                    Files.deleteIfExists(tmp);
+                }
+                catch (IOException e)
+                {
+                    LOGGER.warn("[replay] 录像临时文件删除失败: {}", tmp, e);
+                }
+            }
         }
     }
 }

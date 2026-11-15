@@ -71,6 +71,13 @@ final class ActionbarSession implements ServerTickScheduler.TickTask {
     }
 
     /** 结束并回报广播（done 幂等）；崩溃兜底（TextAnimationHandler.registerSession）也走这里 */
+    void cancel() {
+        if (!done) {
+            broadcastToAll(Component.empty());
+            finish();
+        }
+    }
+
     void finish() {
         if (!done) {
             done = true;

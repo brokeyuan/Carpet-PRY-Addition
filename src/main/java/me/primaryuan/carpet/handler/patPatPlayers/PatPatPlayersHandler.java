@@ -188,7 +188,7 @@ public class PatPatPlayersHandler {
         // PASS 仍会补发副手跟随包（带命中坐标）——在此整体让路，否则骑着别人的
         // 同时摸头效果叠加（副手包命中头部区，蹲下脉冲落到刚成为载具的目标上，
         // 修复前表现为"上了一下头立马被下"）。图腾换到副手即可正常摸头
-        if ((CarpetPrimaryuanSettings.ridingPlayers || CarpetPrimaryuanSettings.pickupPlayers)
+        if ((CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers))
                 && player.getMainHandItem().is(Items.TOTEM_OF_UNDYING)) {
             return;
         }

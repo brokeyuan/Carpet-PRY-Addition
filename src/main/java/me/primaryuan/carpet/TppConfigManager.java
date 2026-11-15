@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * 假人珍珠站传送（/tpp /tppset）的站点配置。
@@ -26,7 +27,11 @@ public final class TppConfigManager {
 
     private TppConfigManager() {}
 
-    private static final class TppStore extends PryJsonStore {
+    public enum MutationResult {
+        SAVED, ALREADY_EXISTS, NOT_FOUND, SAVE_FAILED
+    }
+
+    static class TppStore extends PryJsonStore {
         /**
          * 站点映射：key=内部名（用于假人命名），value=显示名称/备注
          * （null 表示无备注，显示时等同内部名）。LinkedHashMap 保持添加顺序
@@ -42,8 +47,53 @@ public final class TppConfigManager {
         /** 站点级右键次数配置：key=站点内部名，value=右键次数 */
         private final Map<String, Integer> stationUseCount = new HashMap<>();
 
-        private TppStore() {
+        TppStore() {
             super("TPP", "tpp.json", Scope.WORLD, 1, "carpet-pry-tpp.json");
+        }
+
+        private boolean commit(Consumer<JsonObject> change) {
+            JsonObject candidate = collectData();
+            change.accept(candidate);
+            if (!saveData(candidate)) {
+                return false;
+            }
+            applyData(candidate);
+            return true;
+        }
+
+        MutationResult addStation(String name, String displayName) {
+            if (stationMap.containsKey(name)) {
+                return MutationResult.ALREADY_EXISTS;
+            }
+            return commit(data -> data.getAsJsonObject("stations").addProperty(name, displayName))
+                    ? MutationResult.SAVED : MutationResult.SAVE_FAILED;
+        }
+
+        boolean removeStation(String internalName) {
+            return commit(data -> {
+                data.getAsJsonObject("stations").remove(internalName);
+                data.getAsJsonObject("stationUseCount").remove(internalName);
+            });
+        }
+
+        boolean setAlias(String playerName, String alias) {
+            return commit(data -> data.getAsJsonObject("aliases").addProperty(playerName, alias));
+        }
+
+        MutationResult removeAlias(String playerName) {
+            if (!aliases.containsKey(playerName)) {
+                return MutationResult.NOT_FOUND;
+            }
+            return commit(data -> data.getAsJsonObject("aliases").remove(playerName))
+                    ? MutationResult.SAVED : MutationResult.SAVE_FAILED;
+        }
+
+        boolean setGlobalUseCount(int count) {
+            return commit(data -> data.addProperty("useCount", count));
+        }
+
+        boolean setStationUseCount(String station, int count) {
+            return commit(data -> data.getAsJsonObject("stationUseCount").addProperty(station, count));
         }
 
         @Override
@@ -157,24 +207,16 @@ public final class TppConfigManager {
      *
      * @param name        站点内部名
      * @param displayName 显示名称/备注（null 表示无备注）
-     * @return false 表示站点已存在（不覆盖）
      */
-    public static boolean addStation(String name, String displayName) {
-        if (STORE.stationMap.containsKey(name)) {
-            return false;
-        }
-        STORE.stationMap.put(name, displayName);
-        STORE.save();
-        return true;
+    public static MutationResult addStation(String name, String displayName) {
+        return STORE.addStation(name, displayName);
     }
 
     /**
      * 删除站点，同时清理其站点级右键次数配置（避免残留孤儿配置）。
      */
-    public static void removeStation(String internalName) {
-        STORE.stationMap.remove(internalName);
-        STORE.stationUseCount.remove(internalName);
-        STORE.save();
+    public static boolean removeStation(String internalName) {
+        return STORE.removeStation(internalName);
     }
 
     /**
@@ -187,38 +229,29 @@ public final class TppConfigManager {
     /**
      * 设置玩家别名。
      */
-    public static void setAlias(String playerName, String alias) {
-        STORE.aliases.put(playerName, alias);
-        STORE.save();
+    public static boolean setAlias(String playerName, String alias) {
+        return STORE.setAlias(playerName, alias);
     }
 
     /**
      * 移除玩家别名。
-     *
-     * @return false 表示该玩家未设置别名
      */
-    public static boolean removeAlias(String playerName) {
-        if (STORE.aliases.remove(playerName) == null) {
-            return false;
-        }
-        STORE.save();
-        return true;
+    public static MutationResult removeAlias(String playerName) {
+        return STORE.removeAlias(playerName);
     }
 
     /**
      * 设置全局默认右键次数。
      */
-    public static void setGlobalUseCount(int count) {
-        STORE.useCount = count;
-        STORE.save();
+    public static boolean setGlobalUseCount(int count) {
+        return STORE.setGlobalUseCount(count);
     }
 
     /**
      * 设置站点级右键次数。
      */
-    public static void setStationUseCount(String station, int count) {
-        STORE.stationUseCount.put(station, count);
-        STORE.save();
+    public static boolean setStationUseCount(String station, int count) {
+        return STORE.setStationUseCount(station, count);
     }
 
     /**

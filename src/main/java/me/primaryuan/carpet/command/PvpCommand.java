@@ -54,7 +54,7 @@ public final class PvpCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(Commands.literal("pvp")
                     // 规则 = false 时整棵命令树不可见
-                    .requires(source -> !"false".equalsIgnoreCase(CarpetPrimaryuanSettings.peacefulPlayers))
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.peacefulPlayers))
 
                     // /pvp —— 切换自己的 PVP（回执带新状态）
                     .executes(PvpCommand::toggleSelf)

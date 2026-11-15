@@ -8,6 +8,7 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.i18n.ServerI18n;
+import me.primaryuan.carpet.handler.fakegames.FakeGameUi;
 import me.primaryuan.carpet.magicbrush.BrushColors;
 import me.primaryuan.carpet.magicbrush.BrushLimits;
 import me.primaryuan.carpet.magicbrush.BrushMaterials;
@@ -19,14 +20,26 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.GameProfileArgument;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.DyeColor;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 public class MagicBrushCommand {
+
+    private static final List<PryActionPanel.Action> CONTROLS = List.of(
+            new PryActionPanel.Action("brush_on", "on"), new PryActionPanel.Action("brush_off", "off"),
+            new PryActionPanel.Action("pen_down", "pen down"), new PryActionPanel.Action("pen_up", "pen up"),
+            new PryActionPanel.Action("undo", "undo"), new PryActionPanel.Action("redo", "redo"));
+    private static final List<String> WIDTHS = List.of("0.03", "0.08", "0.25", "0.5", "1.0");
+    private static final List<String> DEPTHS = List.of("0.5", "2", "4", "8", "16");
+    private static final List<String> SMOOTHNESS = List.of("0", "1", "2", "3");
 
     /** 16 色英文名补全（DyeColor 顺序） */
     private static final SuggestionProvider<CommandSourceStack> COLOR_SUGGESTIONS =
@@ -39,9 +52,19 @@ public class MagicBrushCommand {
 
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            var actions = new ArrayList<>(CONTROLS);
+            actions.add(new PryActionPanel.Action("color_auto", "color auto"));
+            for (DyeColor color : DyeColor.values()) {
+                actions.add(new PryActionPanel.Action("color_" + color.getName(), "color " + color.getName()));
+            }
+            for (String value : WIDTHS) actions.add(setting("width", value));
+            for (String value : DEPTHS) actions.add(setting("depth", value));
+            for (String value : SMOOTHNESS) actions.add(setting("smooth", value));
             // 规则关闭时整棵命令不可见（不显示、不可执行）
             dispatcher.register(Commands.literal("magicbrush")
-                    .requires(source -> CarpetPrimaryuanSettings.magicBrush)
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.magicBrush))
+                    .executes(MagicBrushCommand::toggle)
+                    .then(PryActionPanel.register(dispatcher, "magicbrush", actions, MagicBrushCommand::showPanel))
                     .then(Commands.literal("on").executes(MagicBrushCommand::on))
                     .then(Commands.literal("off").executes(MagicBrushCommand::off))
                     .then(Commands.literal("pen")
@@ -56,14 +79,26 @@ public class MagicBrushCommand {
                     .then(Commands.literal("width")
                             .then(Commands.argument("width", FloatArgumentType.floatArg(
                                             BrushLimits.MIN_WIDTH, BrushLimits.MAX_WIDTH))
+                                    .suggests((context, builder) -> {
+                                        CommandSupport.suggestMatching(builder, WIDTHS);
+                                        return builder.buildFuture();
+                                    })
                                     .executes(MagicBrushCommand::width)))
                     .then(Commands.literal("depth")
                             .then(Commands.argument("depth", FloatArgumentType.floatArg(
                                             (float) BrushLimits.MIN_DEPTH, (float) BrushLimits.MAX_DEPTH))
+                                    .suggests((context, builder) -> {
+                                        CommandSupport.suggestMatching(builder, DEPTHS);
+                                        return builder.buildFuture();
+                                    })
                                     .executes(MagicBrushCommand::depth)))
                     .then(Commands.literal("smooth")
                             .then(Commands.argument("smooth", IntegerArgumentType.integer(
                                             BrushLimits.MIN_SMOOTH, BrushLimits.MAX_SMOOTH))
+                                    .suggests((context, builder) -> {
+                                        CommandSupport.suggestMatching(builder, SMOOTHNESS);
+                                        return builder.buildFuture();
+                                    })
                                     .executes(MagicBrushCommand::smooth)))
                     .then(Commands.literal("undo").executes(MagicBrushCommand::undo))
                     .then(Commands.literal("redo").executes(MagicBrushCommand::redo))
@@ -80,10 +115,61 @@ public class MagicBrushCommand {
         });
     }
 
+    private static int showPanel(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.support.player_only"));
+            return 0;
+        }
+        BrushSession session = MagicBrushManager.get(player);
+        source.sendSystemMessage(FakeGameUi.line(ServerI18n.tr("carpet.rule.magicBrush.name"), " ",
+                PryCommand.backButton()));
+        if (session == null) {
+            source.sendSystemMessage(CONTROLS.get(0).button("magicbrush"));
+            return 1;
+        }
+        boolean drawing = session.penState() == BrushSession.PenState.DRAWING;
+        source.sendSystemMessage(FakeGameUi.line(CONTROLS.get(1).button("magicbrush"),
+                CONTROLS.get(drawing ? 3 : 2).button("magicbrush"),
+                CONTROLS.get(4).button("magicbrush"), CONTROLS.get(5).button("magicbrush")));
+        var colors = Component.empty().append(PryActionPanel.text("color") + " ")
+                .append(new PryActionPanel.Action("color_auto", "color auto")
+                        .button("magicbrush", PryActionPanel.text("color_auto"), session.forcedColor() == null));
+        for (DyeColor color : DyeColor.values()) {
+            var action = new PryActionPanel.Action("color_" + color.getName(), "color " + color.getName());
+            String title = ServerI18n.tr("carpetprimaryuan.command.pry.panel.color_" + color.getName()).getString();
+            colors.append(action.button("magicbrush", title, color == session.forcedColor()));
+        }
+        source.sendSystemMessage(colors);
+        showSetting(source, "width", WIDTHS, String.format(Locale.ROOT, "%.2f", session.width()));
+        showSetting(source, "depth", DEPTHS, String.format(Locale.ROOT, "%.2f", session.depth()));
+        showSetting(source, "smooth", SMOOTHNESS, Integer.toString(session.smooth()));
+        return 1;
+    }
+
+    private static PryActionPanel.Action setting(String name, String value) {
+        return new PryActionPanel.Action(name + "_" + value, name + " " + value);
+    }
+
+    private static void showSetting(CommandSourceStack source, String name, List<String> presets, String current) {
+        var row = Component.empty().append(PryActionPanel.text(name) + " " + current + " ");
+        for (String value : presets) {
+            row.append(setting(name, value).button("magicbrush", value,
+                    Double.parseDouble(value) == Double.parseDouble(current)));
+        }
+        source.sendSystemMessage(row);
+    }
+
+    private static int toggle(CommandContext<CommandSourceStack> context) {
+        ServerPlayer player = CommandSupport.requirePlayer(context);
+        if (player == null) return 0;
+        return MagicBrushManager.get(player) == null ? on(context) : off(context);
+    }
+
     private static int on(CommandContext<CommandSourceStack> context) {
         ServerPlayer player = CommandSupport.requirePlayer(context);
         if (player == null) return 0;
-        return MagicBrushManager.start(player, CarpetPrimaryuanSettings.magicBrush) ? 1 : 0;
+        return MagicBrushManager.start(player, CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.magicBrush)) ? 1 : 0;
     }
 
     private static int off(CommandContext<CommandSourceStack> context) {

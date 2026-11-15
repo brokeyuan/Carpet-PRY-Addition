@@ -95,7 +95,7 @@ public final class MixinSanityCheck {
 
     /** playerReplay：ServerGamePacketListenerImpl.handlePlayerInput(ServerboundPlayerInputPacket)V（捕获入口） */
     private static void checkPlayerReplay() {
-        if (!CarpetPrimaryuanSettings.playerReplay) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay)) {
             return;
         }
         if (methodExists(net.minecraft.server.network.ServerGamePacketListenerImpl.class,
@@ -110,7 +110,7 @@ public final class MixinSanityCheck {
 
     /** fakePlayerScript：同款捕获入口 + EntityPlayerActionPack.look(FF) 驱动面 */
     private static void checkFakePlayerScript() {
-        if (!CarpetPrimaryuanSettings.fakePlayerScript) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerScript)) {
             return;
         }
         boolean capture = methodExists(net.minecraft.server.network.ServerGamePacketListenerImpl.class,
@@ -128,7 +128,7 @@ public final class MixinSanityCheck {
 
     /** playerHat：LivingEntity.isEquippableInSlot(ItemStack, EquipmentSlot)Z（实例方法） */
     private static void checkPlayerHat() {
-        if (!CarpetPrimaryuanSettings.playerHat) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerHat)) {
             return;
         }
         if (methodExists(LivingEntity.class,
@@ -143,7 +143,7 @@ public final class MixinSanityCheck {
 
     /** ridingPlayers：ProjectileUtil.getEntityHitResult 6 参静态方法（仅客户端注入） */
     private static void checkRidingClientInteract() {
-        if (!CarpetPrimaryuanSettings.ridingPlayers || !CarpetPrimaryuanSettings.ridingPlayersClientInteract) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) || !CarpetPrimaryuanSettings.ridingPlayersClientInteract) {
             return;
         }
         if (FabricLoader.getInstance().getEnvironmentType() != EnvType.CLIENT) {
@@ -168,7 +168,7 @@ public final class MixinSanityCheck {
      * 与 addPlayer 等同形状方法无法按参数形状区分，与 @Local 深漂移同列静态不可检出。
      */
     private static void checkTowerCrossDimensionCarry() {
-        if (!CarpetPrimaryuanSettings.ridingPlayers && !CarpetPrimaryuanSettings.pickupPlayers) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
             return;
         }
         boolean entryExists;
@@ -312,7 +312,7 @@ public final class MixinSanityCheck {
      * 与访问器目标，并避免“同参数形状方法”造成的假阳性。
      */
     private static void checkFakePlayerClones() {
-        if (!CarpetPrimaryuanSettings.fakePlayerClones) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerClones)) {
             return;
         }
         // 三处 UUID 拦截点

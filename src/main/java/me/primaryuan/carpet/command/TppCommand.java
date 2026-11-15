@@ -49,7 +49,7 @@ public class TppCommand {
 
             // === /tpp <station> — 玩家传送命令（规则关闭时整棵命令不可见）===
             LiteralArgumentBuilder<CommandSourceStack> tppRoot = Commands.literal("tpp")
-                    .requires(source -> CarpetPrimaryuanSettings.fakePlayerTpp);
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerTpp));
             // /tpp <station> — 传送（支持中文显示名或英文内部名）
             tppRoot.then(Commands.argument(STATION_ARG, StringArgumentType.greedyString())
                     .suggests(TppCommand::suggestStations)
@@ -60,7 +60,7 @@ public class TppCommand {
 
             // === /tppset — 站点管理与规则配置命令（规则关闭时整棵命令不可见）===
             LiteralArgumentBuilder<CommandSourceStack> setRoot = Commands.literal("tppset")
-                    .requires(source -> CarpetPrimaryuanSettings.fakePlayerTpp);
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerTpp));
 
             // /tppset spawn <station> — 设置假人生成点（继承父级 fakePlayerTpp 可见性）
             setRoot.then(Commands.literal("spawn")
@@ -99,6 +99,11 @@ public class TppCommand {
                     .requires(CommandSupport::isAdmin)
                     .then(Commands.literal("use")
                             .then(Commands.argument("count", IntegerArgumentType.integer(1))
+                                    .suggests((context, builder) -> {
+                                        CommandSupport.suggestMatching(builder,
+                                                java.util.List.of("1", "2", "3", "5", "10"));
+                                        return builder.buildFuture();
+                                    })
                                     .executes(TppCommand::setUseCount)
                                     .then(Commands.argument(RULE_STATION_ARG, StringArgumentType.greedyString())
                                             .suggests(TppCommand::suggestStations)
@@ -232,36 +237,31 @@ public class TppCommand {
      * /tppset set <name> - 添加传送站点（无备注）
      */
     private static int addStation(CommandContext<CommandSourceStack> context) {
-        CommandSourceStack source = context.getSource();
-
-        String name = context.getArgument(STATION_ARG, String.class);
-        if (stationNameTooLong(source, name)) return 0;
-
-        if (!TppConfigManager.addStation(name, null)) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tpp.station_exists", name, TppConfigManager.getDisplayName(name)));
-            return 0;
-        }
-
-        source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tpp.station_added", name), false);
-        return 1;
+        return addStation(context, null);
     }
 
     /**
      * /tppset set <name> <displayName> - 添加传送站点（带显示名称/备注）
      */
     private static int addStationWithDisplay(CommandContext<CommandSourceStack> context) {
-        CommandSourceStack source = context.getSource();
+        return addStation(context, context.getArgument(DISPLAY_NAME_ARG, String.class));
+    }
 
+    private static int addStation(CommandContext<CommandSourceStack> context, String displayName) {
+        CommandSourceStack source = context.getSource();
         String name = context.getArgument(STATION_ARG, String.class);
         if (stationNameTooLong(source, name)) return 0;
-        String displayName = context.getArgument(DISPLAY_NAME_ARG, String.class);
 
-        if (!TppConfigManager.addStation(name, displayName)) {
+        var result = TppConfigManager.addStation(name, displayName);
+        if (result == TppConfigManager.MutationResult.ALREADY_EXISTS) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tpp.station_exists", name, TppConfigManager.getDisplayName(name)));
             return 0;
         }
+        if (result != TppConfigManager.MutationResult.SAVED) return saveFailed(source);
 
-        source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tpp.station_added_with_display", name, displayName), false);
+        source.sendSuccess(() -> displayName == null
+                ? ServerI18n.tr("carpetprimaryuan.command.tpp.station_added", name)
+                : ServerI18n.tr("carpetprimaryuan.command.tpp.station_added_with_display", name, displayName), false);
         return 1;
     }
 
@@ -279,7 +279,7 @@ public class TppCommand {
             return 0;
         }
 
-        TppConfigManager.removeStation(internalName);
+        if (!TppConfigManager.removeStation(internalName)) return saveFailed(source);
 
         source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tpp.station_removed", internalName), false);
         return 1;
@@ -315,7 +315,7 @@ public class TppCommand {
             return 0;
         }
 
-        TppConfigManager.setAlias(playerName, alias);
+        if (!TppConfigManager.setAlias(playerName, alias)) return saveFailed(source);
 
         source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tpp.alias_set", playerName, alias, alias), false);
         return 1;
@@ -329,10 +329,12 @@ public class TppCommand {
 
         String playerName = context.getArgument(PLAYER_ARG, String.class);
 
-        if (!TppConfigManager.removeAlias(playerName)) {
+        var result = TppConfigManager.removeAlias(playerName);
+        if (result == TppConfigManager.MutationResult.NOT_FOUND) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tpp.no_alias", playerName));
             return 0;
         }
+        if (result != TppConfigManager.MutationResult.SAVED) return saveFailed(source);
 
         source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tpp.alias_removed", playerName), false);
         return 1;
@@ -360,15 +362,20 @@ public class TppCommand {
                 source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tpp.station_not_exists", stationInput));
                 return 0;
             }
-            TppConfigManager.setStationUseCount(station, count);
+            if (!TppConfigManager.setStationUseCount(station, count)) return saveFailed(source);
             String displayName = TppConfigManager.getDisplayName(station);
             source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tpp.use_count_set_station", displayName, count), false);
         } else {
             // 全局设置
-            TppConfigManager.setGlobalUseCount(count);
+            if (!TppConfigManager.setGlobalUseCount(count)) return saveFailed(source);
             source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tpp.use_count_set_global", count), false);
         }
         return 1;
+    }
+
+    private static int saveFailed(CommandSourceStack source) {
+        source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tpp.save_failed"));
+        return 0;
     }
 
     /**

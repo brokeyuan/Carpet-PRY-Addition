@@ -97,7 +97,7 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
 
     /** 规则观察者调用：规则关闭时安全结束进行中的游戏并清空状态 */
     public static void onRuleChanged() {
-        if (!CarpetPrimaryuanSettings.fakeGames) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakeGames)) {
             INSTANCE.endIfActive("cancel_rule");
         }
     }
@@ -187,6 +187,11 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
                 Map.copyOf(finished.options), Map.copyOf(finished.finalScores()),
                 Map.copyOf(names), List.copyOf(finished.finalWinners()), finished.finalDraw(),
                 finished.finalCancelled(), finished.level, finished.center);
+    }
+
+    /** 最近一局的场次 ID（成绩面板补全用）；没有已结束场次时返回 null。 */
+    public String finishedSessionId() {
+        return lastFinished == null ? null : lastFinished.sessionId();
     }
 
     /** 最近一局的成绩快照；旧场次 id 不匹配时返回 null。 */
@@ -319,7 +324,7 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
     @Override
     public boolean tick(MinecraftServer server) {
         GameSession active = session;
-        if (active != null && CarpetPrimaryuanSettings.fakeGames) {
+        if (active != null && CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakeGames)) {
             try {
                 active.tick(server);
             } catch (Throwable e) {

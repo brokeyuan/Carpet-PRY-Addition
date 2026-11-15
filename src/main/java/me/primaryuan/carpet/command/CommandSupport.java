@@ -9,6 +9,7 @@ import me.primaryuan.carpet.i18n.ServerI18n;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
+import carpet.utils.CommandHelper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,13 @@ import java.util.concurrent.CompletableFuture;
 public final class CommandSupport {
 
     private CommandSupport() {}
+
+    public static boolean allowed(CommandSourceStack source, String ruleValue) {
+        return switch (ruleValue) {
+            case "self", "everyone", "sneak" -> true;
+            default -> CommandHelper.canUseCommand(source, ruleValue);
+        };
+    }
 
     /**
      * 解析命令来源为玩家；控制台/RCON 等非玩家来源发送统一失败提示并返回 null。

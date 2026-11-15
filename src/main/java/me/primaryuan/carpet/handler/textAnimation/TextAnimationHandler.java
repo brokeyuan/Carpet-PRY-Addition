@@ -1,5 +1,6 @@
 package me.primaryuan.carpet.handler.textAnimation;
 
+import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.util.ServerTickScheduler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -139,7 +140,16 @@ public final class TextAnimationHandler {
         }
     }
 
+    public static void onRuleChanged() {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.textAnimation)) {
+            stopAll();
+        }
+    }
+
     private static void stopAll() {
+        for (Broadcast broadcast : ACTIVE_BROADCASTS) {
+            broadcast.cancelled = true;
+        }
         for (TextSession session : new ArrayList<>(SESSION_TO_BROADCAST.keySet())) {
             session.killAll();
         }
@@ -245,11 +255,11 @@ public final class TextAnimationHandler {
         for (ServerPlayer target : direct) {
             TextSession session = new TextSession(target, copyGroups(template), options, broadcast);
             SESSION_TO_BROADCAST.put(session, broadcast);
-            registerSession(session, () -> onSessionEnded(session));
+            registerSession(broadcast, session, () -> onSessionEnded(session));
         }
         if (!degraded.isEmpty()) {
             ActionbarSession actionbar = new ActionbarSession(degraded, segments, broadcast, options.hold);
-            registerSession(actionbar, actionbar::finish);
+            registerSession(broadcast, actionbar, actionbar::finish);
         }
         ACTIVE_BROADCASTS.add(broadcast);
         return template.size();
@@ -271,9 +281,13 @@ public final class TextAnimationHandler {
      * 占用（8 次崩溃后 /text 恒 -3），孤儿清扫也被"有活跃广播"条件抑制。
      * 崩溃回调与正常结束路径共用幂等清理，最多重复一次、无副作用。
      */
-    private static void registerSession(ServerTickScheduler.TickTask task, Runnable onCrash) {
+    private static void registerSession(Broadcast broadcast, ServerTickScheduler.TickTask task, Runnable onCrash) {
         ServerTickScheduler.register(server -> {
             try {
+                if (broadcast.cancelled) {
+                    if (task instanceof ActionbarSession actionbar) actionbar.cancel();
+                    return false;
+                }
                 return task.tick(server);
             } catch (Throwable t) {
                 LOGGER.error("[TextAnimation] Session crashed, force-finishing its broadcast", t);
@@ -294,6 +308,7 @@ public final class TextAnimationHandler {
     /** 一次 /text 广播：直接字幕会话 + 可选降级 actionbar 会话，全部结束即销毁 */
     static final class Broadcast {
         int remaining;
+        boolean cancelled;
 
         /** 一部分结束；全部结束时自行从 ACTIVE_BROADCASTS 移除（并发额度回收的唯一收敛点，
          *  覆盖字幕会话与降级 actionbar 会话两条结束路径） */

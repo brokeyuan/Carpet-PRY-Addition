@@ -23,14 +23,14 @@ public abstract class EntityMixin {
 
     @Inject(method = "removePassenger", at = @At("TAIL"))
     private void ridingPlayers$removePassenger(Entity passenger, CallbackInfo ci) {
-        if (CarpetPrimaryuanSettings.ridingPlayers || CarpetPrimaryuanSettings.pickupPlayers) {
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
             EntitiesRidingPlayersHandler.syncPassengers((Entity) (Object) this);
         }
     }
 
     @Inject(method = "addPassenger", at = @At("TAIL"))
     private void ridingPlayers$onAddPassenger(Entity passenger, CallbackInfo ci) {
-        if (CarpetPrimaryuanSettings.ridingPlayers || CarpetPrimaryuanSettings.pickupPlayers) {
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
             EntitiesRidingPlayersHandler.syncPassengers((Entity) (Object) this);
         }
     }
@@ -44,7 +44,7 @@ public abstract class EntityMixin {
     }
 
     private boolean pry$allowPlayerVehicles(EntityType instance, Operation<Boolean> original) {
-        if (CarpetPrimaryuanSettings.ridingPlayers || CarpetPrimaryuanSettings.pickupPlayers) {
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
             return instance == net.minecraft.world.entity.EntityTypes.PLAYER || original.call(instance);
         }
         return original.call(instance);
@@ -57,7 +57,7 @@ public abstract class EntityMixin {
     }
 
     private void ridingPlayers$checkSpectatorMount(Entity vehicle, CallbackInfoReturnable<Boolean> cir) {
-        if (!CarpetPrimaryuanSettings.ridingPlayers && !CarpetPrimaryuanSettings.pickupPlayers) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
             return;
         }
         Entity rider = (Entity) (Object) this;

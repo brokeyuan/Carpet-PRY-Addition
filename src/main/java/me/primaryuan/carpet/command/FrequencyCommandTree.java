@@ -8,6 +8,8 @@ import me.primaryuan.carpet.util.ScheduleMode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 
+import java.util.List;
+
 /**
  * /player &lt;name&gt; 下"频率控制"子命令树的通用构建器（dropall 与 sendto 共用）：
  * <pre>
@@ -48,6 +50,10 @@ public final class FrequencyCommandTree {
                 new ModeSpec(ScheduleMode.CONTINUOUS, 1, 0, 0, "continuous"))));
         root.then(Commands.literal("interval")
                 .then(Commands.argument("ticks", IntegerArgumentType.integer(1))
+                        .suggests((ctx, builder) -> {
+                            CommandSupport.suggestMatching(builder, List.of("20", "40", "100", "200"));
+                            return builder.buildFuture();
+                        })
                         .executes(ctx -> {
                             int ticks = IntegerArgumentType.getInteger(ctx, "ticks");
                             return handler.startMode(ctx,
@@ -55,6 +61,10 @@ public final class FrequencyCommandTree {
                         })));
         root.then(Commands.literal("after")
                 .then(Commands.argument("ticks", IntegerArgumentType.integer(1))
+                        .suggests((ctx, builder) -> {
+                            CommandSupport.suggestMatching(builder, List.of("20", "40", "100", "200"));
+                            return builder.buildFuture();
+                        })
                         .executes(ctx -> {
                             int ticks = IntegerArgumentType.getInteger(ctx, "ticks");
                             return handler.startMode(ctx,
@@ -62,6 +72,10 @@ public final class FrequencyCommandTree {
                         })));
         root.then(Commands.literal("perTick")
                 .then(Commands.argument("times", IntegerArgumentType.integer(1, 20))
+                        .suggests((ctx, builder) -> {
+                            CommandSupport.suggestMatching(builder, List.of("1", "2", "5", "10", "20"));
+                            return builder.buildFuture();
+                        })
                         .executes(ctx -> {
                             int times = IntegerArgumentType.getInteger(ctx, "times");
                             return handler.startMode(ctx, new ModeSpec(ScheduleMode.PERTICK,
@@ -69,7 +83,16 @@ public final class FrequencyCommandTree {
                         })));
         root.then(Commands.literal("randomly")
                 .then(Commands.argument("min", IntegerArgumentType.integer(1))
+                        .suggests((ctx, builder) -> {
+                            CommandSupport.suggestMatching(builder, List.of("1", "5", "10", "20", "40", "100"));
+                            return builder.buildFuture();
+                        })
                         .then(Commands.argument("max", IntegerArgumentType.integer(1))
+                                .suggests((ctx, builder) -> {
+                                    CommandSupport.suggestMatching(builder,
+                                            List.of("2", "10", "20", "40", "100", "200"));
+                                    return builder.buildFuture();
+                                })
                                 .executes(ctx -> {
                                     int a = IntegerArgumentType.getInteger(ctx, "min");
                                     int b = IntegerArgumentType.getInteger(ctx, "max");

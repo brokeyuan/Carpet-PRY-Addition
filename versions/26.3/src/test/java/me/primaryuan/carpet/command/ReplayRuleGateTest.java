@@ -12,20 +12,20 @@ class ReplayRuleGateTest
     @Test
     void anyReplayRuleEnablesSharedList()
     {
-        boolean replay = CarpetPrimaryuanSettings.playerReplay;
-        boolean script = CarpetPrimaryuanSettings.fakePlayerScript;
+        String replay = CarpetPrimaryuanSettings.playerReplay;
+        String script = CarpetPrimaryuanSettings.fakePlayerScript;
         try
         {
-            CarpetPrimaryuanSettings.playerReplay = false;
-            CarpetPrimaryuanSettings.fakePlayerScript = false;
+            CarpetPrimaryuanSettings.playerReplay = "false";
+            CarpetPrimaryuanSettings.fakePlayerScript = "false";
             assertFalse(PlayerReplayCommand.anyReplayRuleEnabled());
 
-            CarpetPrimaryuanSettings.fakePlayerScript = true;
+            CarpetPrimaryuanSettings.fakePlayerScript = "true";
             assertTrue(PlayerReplayCommand.anyReplayRuleEnabled(), "只开假人脚本也要能进列表");
             assertFalse(PlayerReplayCommand.phantomEnabled(), "幻影播放不得随之放开");
 
-            CarpetPrimaryuanSettings.fakePlayerScript = false;
-            CarpetPrimaryuanSettings.playerReplay = true;
+            CarpetPrimaryuanSettings.fakePlayerScript = "false";
+            CarpetPrimaryuanSettings.playerReplay = "true";
             assertTrue(PlayerReplayCommand.anyReplayRuleEnabled());
             assertTrue(PlayerReplayCommand.phantomEnabled());
         }

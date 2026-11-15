@@ -25,10 +25,13 @@ public final class FakeGameResults extends PryJsonStore {
 
     private static final FakeGameResults INSTANCE = new FakeGameResults();
     private static final int MAX_RECORDED_SESSIONS = 512;
+    private static final int SAVE_RETRY_TICKS = 600;
 
     private final Map<String, Map<UUID, Entry>> games = new LinkedHashMap<>();
     private final Set<String> recordedSessions = new LinkedHashSet<>();
     private boolean active;
+    private boolean dirty;
+    private long nextSaveAttempt;
 
     private FakeGameResults() {
         super("FakeGameResults", "fake-game-results.json", Scope.WORLD, 1, null);
@@ -40,8 +43,27 @@ public final class FakeGameResults extends PryJsonStore {
     }
 
     public static void onServerClosed() {
+        if (INSTANCE.dirty && !INSTANCE.flush()) {
+            LOGGER.error("[FakeGameResults] Server closed with unsaved results");
+        }
         INSTANCE.active = false;
         INSTANCE.detach();
+    }
+
+    public static void tick(MinecraftServer server) {
+        if (INSTANCE.active && INSTANCE.server() == server && INSTANCE.dirty
+                && server.getTickCount() >= INSTANCE.nextSaveAttempt) {
+            INSTANCE.flush();
+        }
+    }
+
+    private boolean flush() {
+        if (save()) {
+            dirty = false;
+            return true;
+        }
+        nextSaveAttempt = (long) server().getTickCount() + SAVE_RETRY_TICKS;
+        return false;
     }
 
     public record TopEntry(UUID id, String name, int plays, int wins, int draws, int abandons,
@@ -49,7 +71,11 @@ public final class FakeGameResults extends PryJsonStore {
 
     /** 结算入账；中途取消不记正常胜负，也不生成“取消”排行榜记录。 */
     public static boolean record(GameSession session, boolean cancelled, List<UUID> winners) {
-        if (!INSTANCE.active || cancelled || session == null) {
+        if (!INSTANCE.active || cancelled || session == null || session.participants().isEmpty()) {
+            return false;
+        }
+        if (INSTANCE.isReadOnly()) {
+            LOGGER.error("[FakeGameResults] Result {} cannot be recorded: results file is read-only", session.id);
             return false;
         }
         if (!INSTANCE.recordedSessions.add(session.id)) {
@@ -85,7 +111,17 @@ public final class FakeGameResults extends PryJsonStore {
             entry.best = Math.max(entry.best, score);
             entry.total = safeAdd(entry.total, score);
         }
-        return INSTANCE.save();
+        boolean alreadyPending = INSTANCE.dirty;
+        INSTANCE.dirty = true;
+        if (alreadyPending && INSTANCE.server().getTickCount() < INSTANCE.nextSaveAttempt) {
+            return false;
+        }
+        if (INSTANCE.flush()) {
+            return true;
+        }
+        LOGGER.warn("[FakeGameResults] Result {} is in memory; retrying persistence after {} ticks",
+                session.id, SAVE_RETRY_TICKS);
+        return false;
     }
 
     private static int safeAdd(int a, int b) {
@@ -203,6 +239,8 @@ public final class FakeGameResults extends PryJsonStore {
     protected void clearData() {
         games.clear();
         recordedSessions.clear();
+        dirty = false;
+        nextSaveAttempt = 0;
     }
 
     private static final class Entry {

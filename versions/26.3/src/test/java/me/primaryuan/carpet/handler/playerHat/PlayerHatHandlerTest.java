@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlayerHatHandlerTest {
     @BeforeAll static void bootstrap() { TestRegistries.bootstrap(); }
-    @AfterEach void reset() { CarpetPrimaryuanSettings.playerHat = false; }
+    @AfterEach void reset() { CarpetPrimaryuanSettings.playerHat = "false"; }
 
     @Test void changedCountComponentsOrStackIdentityPreventsFallback() throws Exception {
         var p = player();
@@ -50,7 +50,7 @@ class PlayerHatHandlerTest {
         assertFalse(PlayerHatHandler.tryEquip(p, InteractionHand.MAIN_HAND, before));
         p.using = false; p.spectator = true;
         assertNull(PlayerHatHandler.beforeUse(p, InteractionHand.MAIN_HAND));
-        p.spectator = false; CarpetPrimaryuanSettings.playerHat = false;
+        p.spectator = false; CarpetPrimaryuanSettings.playerHat = "false";
         assertNull(PlayerHatHandler.beforeUse(p, InteractionHand.MAIN_HAND));
         assertFalse(PlayerHatHandler.tryEquip(p, InteractionHand.MAIN_HAND, before));
     }
@@ -153,7 +153,7 @@ class PlayerHatHandlerTest {
         setEntityField(p, "position", net.minecraft.world.phys.Vec3.ZERO);
         setEntityField(p, "bb", new net.minecraft.world.phys.AABB(-0.3, 0, -0.3, 0.3, 1.8, 0.3));
         setEntityField(p, "level", unsafeAllocate(AirLevel.class));
-        CarpetPrimaryuanSettings.playerHat = true;
+        CarpetPrimaryuanSettings.playerHat = "true";
         return p;
     }
 

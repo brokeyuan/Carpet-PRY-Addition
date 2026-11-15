@@ -19,20 +19,25 @@ import static org.junit.jupiter.api.Assertions.*;
 class HeadCommandTest {
     @BeforeAll static void bootstrap() { TestRegistries.bootstrap(); }
 
-    @AfterEach void restore() { CarpetPrimaryuanSettings.universalHead = false; }
+    @AfterEach void restore() { CarpetPrimaryuanSettings.universalHead = "false"; }
 
     @Test void hiddenWhenRuleDisabled() {
         assertFalse(HeadCommand.visible(source(PermissionSet.ALL_PERMISSIONS)));
     }
 
-    @Test void visibleToAdminWhenRuleEnabled() {
-        CarpetPrimaryuanSettings.universalHead = true;
+    @Test void visibleToAdminWhenRestrictedToLevelFour() {
+        CarpetPrimaryuanSettings.universalHead = "4";
         assertTrue(HeadCommand.visible(source(PermissionSet.ALL_PERMISSIONS)));
     }
 
-    @Test void hiddenFromNonAdmin() {
-        CarpetPrimaryuanSettings.universalHead = true;
+    @Test void hiddenFromNonAdminWhenRestrictedToLevelFour() {
+        CarpetPrimaryuanSettings.universalHead = "4";
         assertFalse(HeadCommand.visible(source(PermissionSet.NO_PERMISSIONS)));
+    }
+
+    @Test void trueEnablesTheCommandForEveryone() {
+        CarpetPrimaryuanSettings.universalHead = "true";
+        assertTrue(HeadCommand.visible(source(PermissionSet.NO_PERMISSIONS)));
     }
 
     private static CommandSourceStack source(PermissionSet permissions) {

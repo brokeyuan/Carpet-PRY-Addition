@@ -17,6 +17,7 @@ import me.primaryuan.carpet.command.HatCommand;
 import me.primaryuan.carpet.command.HeadCommand;
 import me.primaryuan.carpet.command.MagicBrushCommand;
 import me.primaryuan.carpet.command.PvpCommand;
+import me.primaryuan.carpet.command.PryCommand;
 import me.primaryuan.carpet.command.PatNodCommand;
 import me.primaryuan.carpet.command.RidingCommand;
 import me.primaryuan.carpet.command.ScaleCommand;
@@ -40,9 +41,10 @@ import me.primaryuan.carpet.handler.playerHead.HeadAnvilHandler;
 import me.primaryuan.carpet.handler.playerHeadSkin.PlayerHeadSkinHandler;
 import me.primaryuan.carpet.handler.textAnimation.TextAnimationHandler;
 import me.primaryuan.carpet.handler.whoCalledMe.WhoCalledMeHandler;
-import me.primaryuan.carpet.config.ServerRuleOverrides;
+import me.primaryuan.carpet.config.CommandRuleMigration;
 import me.primaryuan.carpet.magicbrush.MagicBrushManager;
 import me.primaryuan.carpet.magicbrush.MagicBrushServices;
+import me.primaryuan.carpet.util.FakePlayerSessionManager;
 import me.primaryuan.carpet.util.MixinSanityCheck;
 import me.primaryuan.carpet.util.SendtoLinkManager;
 //#if MC < 12111
@@ -93,7 +95,9 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
             "playerReplay",                   // /playereplay
             "fakePlayerScript",               // /playerscript
             "universalHead",                  // /playerhead
-            "magicBrush"                      // /magicbrush
+            "magicBrush",                     // /magicbrush
+            "countdown",                      // /timer /countdown
+            "fakePlayerClones"                // /fakeclone
     );
 
     @Override
@@ -138,6 +142,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         PlayerReplayCommand.register();
         PlayerScriptCommand.register();
         MagicBrushCommand.register();
+        PryCommand.register();
         // 神笔马良：停服前尽早提交活动笔（在存档覆盖前）
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> MagicBrushServices.onServerStopping(server));
 
@@ -207,7 +212,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
                 }
             }
 
-            if (CarpetPrimaryuanSettings.ridingPlayers || CarpetPrimaryuanSettings.pickupPlayers) {
+            if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
                 InteractionResult rideResult =
                         EntitiesRidingPlayersHandler.rideOrPickUp(player, entity, level, hand, hitResult);
                 // 仅在真正处理了交互（非 PASS）时短路；PASS 必须放行，
@@ -240,17 +245,17 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
 
         // 规则变更时刷新命令树，使所有受控命令的可见性立即随对应规则切换
         CarpetServer.settingsManager.registerRuleObserver((source, changedRule, userInput) -> {
-            if (COMMAND_VISIBILITY_RULES.contains(changedRule.name())) {
+            if (source != null && COMMAND_VISIBILITY_RULES.contains(changedRule.name())) {
                 CommandHelper.notifyPlayersCommandsChanged(source.getServer());
             }
-            if (changedRule.name().equals("playerReplay") && !CarpetPrimaryuanSettings.playerReplay) {
+            if (changedRule.name().equals("playerReplay") && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay)) {
                 ReplayLifecycle.onPlayerReplayDisabled();
             }
-            if (changedRule.name().equals("fakePlayerScript") && !CarpetPrimaryuanSettings.fakePlayerScript) {
+            if (changedRule.name().equals("fakePlayerScript") && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerScript)) {
                 ReplayLifecycle.onFakePlayerScriptDisabled();
             }
             if (changedRule.name().equals("countdown")) {
-                // 规则关闭时无条件清理倒计时（命令树保持可见，提示"功能已关闭"由命令层负责）
+                // 关闭时清理当前计时会话。
                 CountdownManager.onRuleChanged();
             }
             if (changedRule.name().equals("fakeGames")) {
@@ -262,15 +267,20 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
                 HeadAnvilHandler.onRuleChanged();
                 HeadCommand.onRuleChanged();
             }
+            if (changedRule.name().equals("textAnimation")) {
+                TextAnimationHandler.onRuleChanged();
+            }
+            if (changedRule.name().equals("fakePlayerTpp")) {
+                FakePlayerSessionManager.onRuleChanged();
+            }
             MixinSanityCheck.onRuleChanged(changedRule.name());
-            // SERVER 类规则改即持久化（server-rules.json，不随存档漂移）
-            ServerRuleOverrides.onRuleChanged(changedRule);
         });
     }
 
     @Override
     public void onServerLoaded(MinecraftServer server) {
         CURRENT_SERVER = server;
+        CommandRuleMigration.run(server, CarpetServer.settingsManager);
         // 存档级数据加载：此时 carpet 已读入存档 carpet.conf（attachServer 先于扩展
         // 回调）、getWorldPath 可用；单人多次进出世界各自加载、互不残留
         MagicBrushServices.onServerLoaded(server);
@@ -282,8 +292,6 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         FakeGameSettings.onServerLoaded(server);
         FakeGameResults.onServerLoaded(server);
         me.primaryuan.carpet.handler.fakegames.FakeGamePreferences.onServerLoaded(server);
-        // SERVER 类规则钉值：晚于 carpet 读存档 carpet.conf，服务器值永远优先
-        ServerRuleOverrides.apply(server);
     }
 
     @Override
@@ -298,7 +306,6 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         FakeGameSettings.onServerClosed();
         FakeGameResults.onServerClosed();
         me.primaryuan.carpet.handler.fakegames.FakeGamePreferences.onServerClosed();
-        ServerRuleOverrides.onServerClosed();
         // 通用头颅：清理未完成的异步发放请求，不跨世界残留
         HeadCommand.onServerClosed();
         // 分身注册表/显示 UUID/退出上下文/允许名单全部随本次服务端会话结束
@@ -311,10 +318,11 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
 
     @Override
     public void onTick(MinecraftServer server) {
+        FakeGameResults.tick(server);
         // 神笔马良：会话采样与可见性（END_SERVER_TICK 不适用于 Carpet 扩展回调，
         // 但 onTick 在 carpet 的 tick 钩子中被调用，玩家移动已完成）；
         // 笔尖定位读当前 eye/view，时序见 BrushSession.tick
-        MagicBrushManager.tick(server, CarpetPrimaryuanSettings.magicBrush);
+        MagicBrushManager.tick(server, CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.magicBrush));
     }
 
     /** 语言翻译缓存：canHasTranslations 会被反复调用，按语言缓存解析结果 */

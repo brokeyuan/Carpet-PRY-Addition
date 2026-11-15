@@ -1,4 +1,4 @@
-Carpet PRY Addition is a server-side Fabric extension for the [fabric-carpet](https://github.com/gnembon/fabric-carpet) mod, developed for the **Primaryuan Server**. It adds 42 main Carpet rules (plus 2 companion settings) and 20 root commands (plus the `/fg` alias and `/player` extensions) covering bug fixes, fake player enhancements, player interaction, and survival gameplay expansion.
+Carpet PRY Addition is a server-side Fabric extension for the [fabric-carpet](https://github.com/gnembon/fabric-carpet) mod, developed for the **Primaryuan Server**. It adds 42 main Carpet rules (plus 2 companion rules) and 21 root commands (plus the `/fg` alias and `/player` extensions) covering bug fixes, fake player enhancements, player interaction, and survival gameplay expansion.
 
 ---
 
@@ -200,7 +200,7 @@ Use the same recordings as `/playereplay`, select one participant in `/playerscr
 - **Fabric Loader >= 0.16.0** is required.
 - **Optional:** [skinrestorer](https://modrinth.com/mod/skinrestorer) is needed for the fake player skin features (`fakePlayerSkinMode` / `fakePlayerSkinSet`).
 - This is a **server-side** mod. Place it in the server's `mods` folder. Client installation is only needed for the player-scaling FOV compensation and the `ridingPlayersClientInteract` rule.
-- All rules are **off by default** except `ridingPlayersClientInteract` and `countdown` — use `/carpet` or the Carpet configuration files to enable the ones you want.
+- Server features are off by default. The client-side `ridingPlayersClientInteract` option defaults to on. Enable features with `/carpet`, then open `/pry` to browse available commands.
 - **Source code:** [GitHub](https://github.com/brokeyuan/Carpet-PRY-Addition)
 - **Documentation:** [Wiki](https://primaryuan.top:2026/Primaryuan/mod/PRY/readme.html) | [GitHub README](https://github.com/brokeyuan/Carpet-PRY-Addition/blob/master/README_en.md)
 

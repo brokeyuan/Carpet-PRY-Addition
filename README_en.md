@@ -11,9 +11,9 @@
 
 ## Introduction
 
-**Carpet-PRY-Addition** is a server-side Fabric extension for [Fabric Carpet](https://github.com/gnembon/fabric-carpet), developed for the **Primaryuan Server**; it also enhances the experience when installed client-side. It adds **42** main Carpet rules (plus 2 companion settings) and **20** root commands (plus the /fg alias and /player subcommands), covering fake player enhancements, player scaling, server management, mod compatibility fixes, ported features, player interactions, and survival gameplay expansion.
+**Carpet-PRY-Addition** is a server-side Fabric extension for [Fabric Carpet](https://github.com/gnembon/fabric-carpet), developed for the **Primaryuan Server**; it also enhances the experience when installed client-side. It adds **42** main Carpet rules (plus 2 companion rules) and **21** root commands (plus the /fg alias and /player subcommands), covering fake player enhancements, player scaling, server management, mod compatibility fixes, ported features, player interactions, and survival gameplay expansion.
 
-All rules are off by default except the client-side rule `ridingPlayersClientInteract` and `countdown`; enable what you need.
+Server features are off by default. The client-side `ridingPlayersClientInteract` option defaults to on. Enable the features you want, then use `/pry` to browse available commands.
 
 ## Documentation
 
@@ -33,11 +33,11 @@ All rules are off by default except the client-side rule `ridingPlayersClientInt
 3. Optional: [skinrestorer](https://modrinth.com/mod/skinrestorer) (only needed for fake player skin features)
 4. Place the mod JAR in the server's `mods/` folder
 5. This is a **server-side** mod — players do not need it installed. Optional client install provides two client-side features: `ridingPlayersClientInteract` (keep interacting while carrying a passenger) and the player-scaling FOV compensation
-6. All rules are **off by default** except `ridingPlayersClientInteract` and `countdown` — use `/carpet` or config files to enable what you need
+6. Enable server features through `/carpet` and set command access on the same feature rule.
 
 ## Configuration Storage
 
-- Rule values are stored per world in `<world>/carpet.conf` (native carpet); rules tagged with the `SERVER` category follow the server instead, pinned in `config/carpet-pry-addition/server-rules.json` and overriding the world's values on startup
+- Rule values are stored per world in `<world>/carpet.conf` (native carpet) (including command access)
 - `/tppset` stations, the `/pvp` peaceful list and `/patnod` preferences live in `<world>/carpet-pry-addition/`; legacy `config/carpet-pry-*.json` files are auto-migrated on first boot
 - The `serverTransfer` server list follows the server and lives in `config/carpet-pry-addition/tpto.json`
 - Data files carry a version envelope; running an older mod version will not corrupt newer-format files
@@ -116,7 +116,7 @@ All rules are off by default except the client-side rule `ridingPlayersClientInt
 
 - `sleepingDuringTheDay`: sleep during daytime, wake to night
 - `textAnimation`: `/text @a|player <message>` plays MiSide-style subtitles on vanilla clients; the first 12 recipients get entity subtitles and the rest get an actionbar typewriter
-- `countdown`: `/timer down 60s` counts down, `/timer up` counts up, sharing pause/resume/stop controls with four display positions and three effect tiers; legacy /countdown syntax kept for compatibility, on by default
+- `countdown`: `/timer down 60s` counts down, `/timer up` counts up, sharing pause/resume/stop controls with four display positions and three effect tiers; legacy /countdown syntax kept for compatibility, off by default
 - `fakeGames`: 16 `/fg` mini games (grass is lava, red light green light, tag, hot potato, shooting, elytra, snake and more), pure server-side virtual judgement; losing is only a virtual totem elimination with no world or inventory changes; create/adjust/start permissions are separate with optional admin online takeover, the lobby and start share one validation set, and the result panel can start another session; only the host or an admin can set `/fg goal` inside the game area
 - `magicBrush`: `/magicbrush on|off|pen|color|width|depth|smooth|undo|redo|clear` draws 3D strokes that rest on the first colliding block surface, cross brick gaps on one plane and auto-resume when leaving the wall; a non-empty offhand item (otherwise the main hand) decides the look (dyes set color, blocks become that block, items leave streaks); walk and look around freely; F starts/stops a stroke; sneak+F/scroll tunes parameters while the pen is up; admins clear per player/dimension/globally via `admin clear`; strokes persist; collinear fixed segments merge in the display layer; display cache capped at 4096 and recycled by distance
 - `playerHat`: `/hat` or main-hand air use swaps whole hat stacks; the shortcut excludes tools, usable items and a nonempty offhand, and is blocked while the head holds a helmet, turtle shell or totem of undying (`/hat` unaffected); head-slot totems retain death protection

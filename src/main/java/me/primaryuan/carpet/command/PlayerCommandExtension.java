@@ -52,7 +52,7 @@ public final class PlayerCommandExtension {
      */
     public static LiteralArgumentBuilder<CommandSourceStack> buildDropAllNode() {
         return FrequencyCommandTree.build("dropall", new DropAllHandler())
-                .requires(source -> CarpetPrimaryuanSettings.fakePlayerDropAll);
+                .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerDropAll));
     }
 
     /** dropall 的频率命令业务处理：把模式落到 {@link DropSlotScheduler} 并发送反馈 */

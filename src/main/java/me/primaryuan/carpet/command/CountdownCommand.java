@@ -69,7 +69,7 @@ public final class CountdownCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("countdown")
                     // 权限等级 2（LEVEL_GAMEMASTERS）；规则门控在各执行体内做，保证关闭时有明确提示
-                    .requires(CountdownCommand::hasLevel2)
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.countdown))
                     .then(startBranch())
                     .then(Commands.literal("pause").executes(CountdownCommand::executePause))
                     .then(Commands.literal("resume").executes(CountdownCommand::executeResume))
@@ -190,17 +190,9 @@ public final class CountdownCommand {
 
     // ==================== 执行体 ====================
 
-    private static boolean hasLevel2(CommandSourceStack source) {
-        //#if MC <= 12110
-        //$$ return source.hasPermission(2);
-        //#else
-        return Commands.LEVEL_GAMEMASTERS.check(source.permissions());
-        //#endif
-    }
-
-    /** 规则门控：关闭时给出明确提示（树保持可见以便该提示可达） */
+    /** 执行前兜底，防止已解析的指令在规则关闭后继续执行。 */
     private static boolean checkDisabled(CommandSourceStack source) {
-        if (!CarpetPrimaryuanSettings.countdown) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.countdown)) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.disabled"));
             return true;
         }

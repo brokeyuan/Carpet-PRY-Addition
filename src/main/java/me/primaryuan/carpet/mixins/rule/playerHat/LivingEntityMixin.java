@@ -25,7 +25,7 @@ public abstract class LivingEntityMixin {
 
     @Inject(method = "isEquippableInSlot", at = @At("HEAD"), cancellable = true, require = 0)
     private void playerHat$allowPlaceAnyItemInHeadEquipmentSlot(ItemStack itemStack, EquipmentSlot equipmentSlot, CallbackInfoReturnable<Boolean> cir) {
-        if (!CarpetPrimaryuanSettings.playerHat) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerHat)) {
             return;
         }
 
@@ -50,7 +50,7 @@ public abstract class LivingEntityMixin {
             return;
         }
 
-        if (!CarpetPrimaryuanSettings.playerHat) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerHat)) {
             return;
         }
 

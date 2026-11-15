@@ -1,6 +1,7 @@
 package me.primaryuan.carpet;
 
 import carpet.api.settings.Rule;
+import carpet.api.settings.RuleCategory;
 
 import static carpet.api.settings.RuleCategory.*;
 
@@ -11,28 +12,26 @@ public class CarpetPrimaryuanSettings {
     public static final String COMMAND = "COMMAND";
     public static final String BUGFIX = "BUGFIX";
 
-    /**
-     * 服务器级规则类别：规则值持久化于 config/carpet-pry-addition/server-rules.json，
-     * 启动时压过存档 carpet.conf（不随存档漂移）。其余规则跟随存档 carpet.conf。
-     */
-    public static final String SERVER = "SERVER";
+    public static boolean isEnabled(String value) {
+        return !"false".equals(value);
+    }
 
     @Rule(
-            categories = {PRIMARYUAN, BOT, COMMAND}
+            categories = {PRIMARYUAN, BOT, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean fakePlayerTpp = false;
+    public static String fakePlayerTpp = "false";
 
     // 玩家回放：录制行为并召唤纯数据包幻影按轨迹重演，不参与真实世界模拟
     @Rule(
-            categories = {PRIMARYUAN, COMMAND}
+            categories = {PRIMARYUAN, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean playerReplay = false;
+    public static String playerReplay = "false";
 
     // 假人脚本：把录制的操作时间轴交给 Carpet 假人重演操作（不重现结果）
     @Rule(
-            categories = {PRIMARYUAN, BOT, COMMAND}
+            categories = {PRIMARYUAN, BOT, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean fakePlayerScript = false;
+    public static String fakePlayerScript = "false";
 
     // 假人名补全建议列表（逗号分隔），空 = 关闭（保持 Carpet 原版建议）
     @Rule(
@@ -40,7 +39,7 @@ public class CarpetPrimaryuanSettings {
             strict = false,
             categories = {PRIMARYUAN, BOT}
     )
-    public static String fakePlayerNameSuggestions = "Steve,Alex";
+    public static String fakePlayerNameSuggestions = "";
 
     @Rule(
             options = {"default", "summon", "same_skin"},
@@ -72,9 +71,9 @@ public class CarpetPrimaryuanSettings {
     public static boolean invisibleInTallGrass = false;
 
     @Rule(
-            categories = {PRIMARYUAN, SURVIVAL, COMMAND}
+            categories = {PRIMARYUAN, SURVIVAL, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean playerHat = false;
+    public static String playerHat = "false";
 
     @Rule(
             categories = {PRIMARYUAN, SURVIVAL, FEATURE}
@@ -84,19 +83,19 @@ public class CarpetPrimaryuanSettings {
     // 通用头颅：管理员用 /playerhead 发放，优先使用指定玩家皮肤，取不到时回退
     // Brokeyuan 皮肤或空白头颅；铁砧改名可再次换肤，佩戴换肤仍由 playerHeadSkin 决定
     @Rule(
-            categories = {PRIMARYUAN, SURVIVAL, FEATURE, COMMAND}
+            categories = {PRIMARYUAN, SURVIVAL, FEATURE, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean universalHead = false;
+    public static String universalHead = "false";
 
     @Rule(
-            categories = {PRIMARYUAN, SURVIVAL, FEATURE}
+            categories = {PRIMARYUAN, SURVIVAL, FEATURE, RuleCategory.COMMAND}
     )
-    public static boolean ridingPlayers = false;
+    public static String ridingPlayers = "false";
 
     @Rule(
-            categories = {PRIMARYUAN, SURVIVAL, FEATURE}
+            categories = {PRIMARYUAN, SURVIVAL, FEATURE, RuleCategory.COMMAND}
     )
-    public static boolean pickupPlayers = false;
+    public static String pickupPlayers = "false";
 
     @Rule(
             categories = {PRIMARYUAN, SURVIVAL, FEATURE}
@@ -131,35 +130,34 @@ public class CarpetPrimaryuanSettings {
     public static boolean unicodeArgumentsSupport = false;
 
     @Rule(
-            categories = {PRIMARYUAN, BOT, COMMAND}
+            categories = {PRIMARYUAN, BOT, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean fakePlayerDropAll = false;
+    public static String fakePlayerDropAll = "false";
 
     // 控制假人物品流链接功能（/player <name> sendto <target>）及其命令的可用性，默认关闭
     @Rule(
-            categories = {PRIMARYUAN, BOT, COMMAND}
+            categories = {PRIMARYUAN, BOT, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean fakePlayerSendto = false;
+    public static String fakePlayerSendto = "false";
 
     // 假人脑子：为假人注入原版生物 AI（/player <name> brain
     // <zombie|skeleton|irongolem|spider|wolf|villager|off>），策略模式按假人切换
     // 不同"大脑"，纯服务端实现、零额外实体、零凭空造物，客户端无需安装任何模组
     @Rule(
-            categories = {PRIMARYUAN, BOT, COMMAND}
+            categories = {PRIMARYUAN, BOT, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean fakePlayerBrain = false;
+    public static String fakePlayerBrain = "false";
 
     // 同 UUID 假人分身：多个真正的 Carpet 假人共享同一 UUID/GameProfile，
     // 分身拥有独立位置、EntityId 和连接，整组共享背包。
     @Rule(
-            categories = {PRIMARYUAN, BOT},
+            categories = {PRIMARYUAN, BOT, RuleCategory.COMMAND},
             validators = {me.primaryuan.carpet.clones.FakePlayerClonesValidator.class}
     )
-    public static boolean fakePlayerClones = false;
+    public static String fakePlayerClones = "false";
 
     @Rule(
-            options = {"false", "true", "self", "everyone"},
-            strict = false,
+            options = {"true", "false", "ops", "0", "1", "2", "3", "4", "self", "everyone"},
             categories = {PRIMARYUAN, SURVIVAL, FEATURE, COMMAND}
     )
     public static String playerScale = "false";
@@ -179,7 +177,7 @@ public class CarpetPrimaryuanSettings {
     public static double playerScaleMax = 1.5;
 
     @Rule(
-            options = {"false", "true", "safety", "strict"},
+            options = {"true", "false", "safety", "strict"},
             strict = false,
             categories = {PRIMARYUAN, SURVIVAL, FEATURE}
     )
@@ -192,15 +190,14 @@ public class CarpetPrimaryuanSettings {
 
     // 和平的玩家：启用 /pvp 指令，按玩家开关 PVP
     @Rule(
-            options = {"false", "true", "self", "everyone"},
-            strict = false,
+            options = {"true", "false", "ops", "0", "1", "2", "3", "4", "self", "everyone"},
             categories = {PRIMARYUAN, SURVIVAL, COMMAND}
     )
     public static String peacefulPlayers = "false";
 
     // 更多种类的末地水晶：允许把末地水晶放在哭泣的黑曜石上（invulnerable=放出的为无敌水晶）
     @Rule(
-            options = {"false", "true", "invulnerable"},
+            options = {"true", "false", "invulnerable"},
             strict = false,
             categories = {PRIMARYUAN, SURVIVAL, FEATURE}
     )
@@ -222,16 +219,15 @@ public class CarpetPrimaryuanSettings {
     // 摸摸头：右键其他玩家的头部摸摸头（爱心粒子+轻响+被摸提示），纯服务端实现；
     // 不要求空手、恒不消费交互（火后不管，原版行为不受影响）
     @Rule(
-            options = {"false", "true", "sneak"},
-            strict = false,
-            categories = {PRIMARYUAN, SURVIVAL, FEATURE}
+            options = {"true", "false", "ops", "0", "1", "2", "3", "4", "sneak"},
+            categories = {PRIMARYUAN, SURVIVAL, FEATURE, COMMAND}
     )
     public static String patPatPlayers = "false";
 
     // 谁在叫我：聊天里出现玩家名字时提醒被点名者（连响三声+title）；
     // true=子串匹配（最长名优先），mention=仅 @名字 触发
     @Rule(
-            options = {"false", "true", "mention"},
+            options = {"true", "false", "mention"},
             strict = false,
             categories = {PRIMARYUAN, SURVIVAL, FEATURE}
     )
@@ -240,7 +236,7 @@ public class CarpetPrimaryuanSettings {
     // 谁在叫我提示音（三连叮结构不变，title 与聊天高亮不受影响）；false=无音效，
     // true 为旧开关兼容值等同 ding
     @Rule(
-            options = {"false", "true", "ding", "levelup", "bell", "pling", "hit"},
+            options = {"true", "false", "ding", "levelup", "bell", "pling", "hit"},
             strict = false,
             categories = {PRIMARYUAN, SURVIVAL, FEATURE}
     )
@@ -261,31 +257,31 @@ public class CarpetPrimaryuanSettings {
     // 呆子/屏蔽词/村民/结巴/反转，每玩家一种，支持限时）；规则关闭不改聊天、
     // 不清已存记录
     @Rule(
-            categories = {PRIMARYUAN, COMMAND, FEATURE}
+            categories = {PRIMARYUAN, COMMAND, FEATURE, RuleCategory.COMMAND}
     )
-    public static boolean chatPunishment = false;
+    public static String chatPunishment = "false";
 
     // 米塔字幕：/text 在执行者眼前逐字弹出对话文本，停留后整句坠落消散（米塔游戏的文字显示效果）；
     // 原版 text_display 实体逐字驱动，纯服务端实现，客户端无需安装任何模组
     @Rule(
-            categories = {PRIMARYUAN, FEATURE, COMMAND}
+            categories = {PRIMARYUAN, FEATURE, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean textAnimation = false;
+    public static String textAnimation = "false";
 
     // 计时器：/timer 正计时与倒计时统一入口，四种展示位置（顶部/中央/动作栏/组合）
     // 与三档效果（简洁/标准/华丽）；旧 /countdown 语法保留兼容，共用同一会话；
     // 纯服务端数据包实现
     @Rule(
-            categories = {PRIMARYUAN, COMMAND}
+            categories = {PRIMARYUAN, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean countdown = true;
+    public static String countdown = "false";
 
     // 跨服传送：提供 /tpto 与 /tptoset，玩家点击列表以本人身份走原版 transfer 协议
     // 转移到他服；目标服需在 server.properties 开启 accepts-transfers=true
     @Rule(
-            categories = {PRIMARYUAN, COMMAND}
+            categories = {PRIMARYUAN, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean serverTransfer = false;
+    public static String serverTransfer = "false";
 
     // 穿透点击：右键墙告示牌/挂墙木牌/墙横幅/展示框/画直接打开背后贴挂的容器；
     // 潜行时保持原版交互（编辑/染色告示牌、旋转展示框），背后无容器也走原版
@@ -297,14 +293,13 @@ public class CarpetPrimaryuanSettings {
     // 假游戏：/fakegame（/fg 别名）小游戏统一入口，含主面板、准备、区域边界、
     // 排行榜与十六种玩法；纯服务端虚拟判定，失败仅虚拟图腾淘汰，不改世界方块与真实死亡
     @Rule(
-            categories = {PRIMARYUAN, SURVIVAL, COMMAND}
+            categories = {PRIMARYUAN, SURVIVAL, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean fakeGames = false;
+    public static String fakeGames = "false";
     // 神笔马良：/magicbrush 在空中绘制彩色立体线条，自由移动转视角，
     // F 落笔/抬笔；纯服务端 BlockDisplay 渲染，客户端无需装模组
     @Rule(
-            categories = {PRIMARYUAN, FEATURE, COMMAND}
+            categories = {PRIMARYUAN, FEATURE, COMMAND, RuleCategory.COMMAND}
     )
-    public static boolean magicBrush = false;
-
+    public static String magicBrush = "false";
 }

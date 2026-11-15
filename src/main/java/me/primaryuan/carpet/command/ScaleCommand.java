@@ -65,12 +65,25 @@ public final class ScaleCommand {
             SuggestionProvider<CommandSourceStack> infoSuggestions = ScaleCommand::suggestPlayersForInfo;
 
             dispatcher.register(Commands.literal("scale")
-                    .requires(source -> !"false".equalsIgnoreCase(CarpetPrimaryuanSettings.playerScale))
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.playerScale))
 
                     // ===== set =====
                     .then(Commands.literal("set")
                             // /scale set <value>
                             .then(Commands.argument("value", DoubleArgumentType.doubleArg())
+                                    .suggests((context, builder) -> {
+                                        List<String> values = new ArrayList<>();
+                                        for (String candidate : List.of("0.1", "0.25", "0.5", "0.75", "1",
+                                                "1.25", "1.5", "2")) {
+                                            double value = Double.parseDouble(candidate);
+                                            if (value >= CarpetPrimaryuanSettings.playerScaleMin
+                                                    && value <= CarpetPrimaryuanSettings.playerScaleMax) {
+                                                values.add(candidate);
+                                            }
+                                        }
+                                        CommandSupport.suggestMatching(builder, values);
+                                        return builder.buildFuture();
+                                    })
                                     .executes(ScaleCommand::setSelfScale)
                                     // /scale set <value> <player>
                                     .then(Commands.argument("player", StringArgumentType.word())

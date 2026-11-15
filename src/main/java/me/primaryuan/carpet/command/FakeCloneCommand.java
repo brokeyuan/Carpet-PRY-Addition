@@ -5,6 +5,8 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.clones.CloneGroup;
 import me.primaryuan.carpet.clones.CloneGroupRegistry;
@@ -20,6 +22,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * /fakeclone：分身组管理命令（fakePlayerClones 规则开启才可见）。
@@ -43,26 +46,32 @@ public final class FakeCloneCommand {
 
     static LiteralArgumentBuilder<CommandSourceStack> build() {
         var root = Commands.literal("fakeclone")
-                .requires(s -> me.primaryuan.carpet.clones.CloneVersionAdapter.isGameMaster(s)
-                        && CarpetPrimaryuanSettings.fakePlayerClones)
+                .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerClones))
                 .then(Commands.literal("list").executes(FakeCloneCommand::list))
                 .then(Commands.literal("status")
                         .then(Commands.argument("name", StringArgumentType.word())
+                                .suggests(FakeCloneCommand::suggestGroups)
                                 .executes(FakeCloneCommand::status)))
                 .then(Commands.literal("spawn")
                         .then(Commands.argument("name", StringArgumentType.word())
+                                .suggests(FakeCloneCommand::suggestGroups)
                                 .executes(FakeCloneCommand::spawn)))
                 .then(Commands.literal("kill")
                         .then(Commands.argument("name", StringArgumentType.word())
+                                .suggests(FakeCloneCommand::suggestGroups)
                                 .executes(FakeCloneCommand::kill)
                                 .then(Commands.argument("cloneId", IntegerArgumentType.integer(1))
+                                        .suggests(FakeCloneCommand::suggestCloneIds)
                                         .executes(FakeCloneCommand::killOne))))
                 .then(Commands.literal("rejoin")
                         .then(Commands.argument("name", StringArgumentType.word())
+                                .suggests(FakeCloneCommand::suggestGroups)
                                 .executes(FakeCloneCommand::rejoin)))
                 .then(Commands.literal("select")
                         .then(Commands.argument("name", StringArgumentType.word())
+                                .suggests(FakeCloneCommand::suggestGroups)
                                 .then(Commands.argument("cloneId", IntegerArgumentType.integer(1))
+                                        .suggests(FakeCloneCommand::suggestCloneIds)
                                         .executes(FakeCloneCommand::select))))
                 .then(Commands.literal("action")
                         .then(Commands.argument("action", StringArgumentType.word())
@@ -70,16 +79,34 @@ public final class FakeCloneCommand {
                                         ACTIONS.keySet(), b))
                                 .executes(ctx -> actionGroup(ctx, StringArgumentType.getString(ctx, "action")))
                                 .then(Commands.argument("name", StringArgumentType.word())
+                                        .suggests(FakeCloneCommand::suggestGroups)
                                         .executes(ctx -> actionOne(ctx,
                                                 StringArgumentType.getString(ctx, "action"),
                                                 StringArgumentType.getString(ctx, "name"),
                                                 null))
                                         .then(Commands.argument("cloneId", IntegerArgumentType.integer(1))
+                                                .suggests(FakeCloneCommand::suggestCloneIds)
                                                 .executes(ctx -> actionOne(ctx,
                                                         StringArgumentType.getString(ctx, "action"),
                                                         StringArgumentType.getString(ctx, "name"),
                                                         IntegerArgumentType.getInteger(ctx, "cloneId")))))));
         return root;
+    }
+
+    private static CompletableFuture<Suggestions> suggestGroups(CommandContext<CommandSourceStack> context,
+                                                                SuggestionsBuilder builder) {
+        CommandSupport.suggestMatching(builder, CloneGroupRegistry.all().stream().map(CloneGroup::name).toList());
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestCloneIds(CommandContext<CommandSourceStack> context,
+                                                                  SuggestionsBuilder builder) {
+        CloneGroup group = CloneGroupRegistry.byName(StringArgumentType.getString(context, "name"));
+        if (group != null) {
+            CommandSupport.suggestMatching(builder, group.members().keySet().stream()
+                    .map(String::valueOf).toList());
+        }
+        return builder.buildFuture();
     }
 
     private static int list(CommandContext<CommandSourceStack> ctx) {

@@ -15,7 +15,7 @@ public class RidingCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             // 规则关闭时整棵命令不可见（不显示、不可执行）
             dispatcher.register(Commands.literal("riding")
-                    .requires(source -> CarpetPrimaryuanSettings.ridingPlayers)
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.ridingPlayers))
                     // 无参 = 翻转本人被骑许可（回执广播新状态）
                     .executes(ctx -> toggleBare(ctx, EntitiesRidingPlayersHandler.Permission.RIDE))
                     .then(Commands.literal("on").executes(ctx ->
@@ -26,7 +26,7 @@ public class RidingCommand {
                                     "carpetprimaryuan.command.ride.disallow_ride"))));
 
             dispatcher.register(Commands.literal("picking")
-                    .requires(source -> CarpetPrimaryuanSettings.pickupPlayers)
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.pickupPlayers))
                     // 无参 = 翻转本人被捡许可
                     .executes(ctx -> toggleBare(ctx, EntitiesRidingPlayersHandler.Permission.PICKUP))
                     .then(Commands.literal("on").executes(ctx ->

@@ -94,11 +94,11 @@ public class EntitiesRidingPlayersHandler {
         double hitY = hitResult.getLocation().y - targetPlayer.getY();
         if (hitY >= targetPlayer.getBbHeight() * HEAD_ZONE_MIN_FRACTION) {
             // 骑乘侧规则未开启：整体放行，不消耗冷却
-            return CarpetPrimaryuanSettings.ridingPlayers ? ride(player, targetPlayer) : InteractionResult.PASS;
+            return CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) ? ride(player, targetPlayer) : InteractionResult.PASS;
         }
         if (hitY < targetPlayer.getBbHeight() * FEET_ZONE_MAX_FRACTION) {
             // 捡起侧规则未开启：整体放行，不消耗冷却
-            return CarpetPrimaryuanSettings.pickupPlayers ? pickUp(player, targetPlayer) : InteractionResult.PASS;
+            return CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers) ? pickUp(player, targetPlayer) : InteractionResult.PASS;
         }
         // 躯干：无交互死区，不消耗冷却，放行后续监听（摸摸头等）
         return InteractionResult.PASS;

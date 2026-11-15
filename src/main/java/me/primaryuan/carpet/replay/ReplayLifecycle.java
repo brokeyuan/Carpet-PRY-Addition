@@ -34,17 +34,17 @@ public final class ReplayLifecycle
         registered = true;
         ServerTickEvents.END_SERVER_TICK.register(server ->
         {
-            boolean any = CarpetPrimaryuanSettings.playerReplay || CarpetPrimaryuanSettings.fakePlayerScript;
+            boolean any = CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay) || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerScript);
             if (!any)
             {
                 return;
             }
             ReplayRecorder.tick(server);
-            if (CarpetPrimaryuanSettings.playerReplay)
+            if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay))
             {
                 PhantomEntityTracker.tick(server);
             }
-            if (CarpetPrimaryuanSettings.fakePlayerScript)
+            if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerScript))
             {
                 ScriptScheduler.tick(server);
             }
@@ -84,7 +84,7 @@ public final class ReplayLifecycle
 
     private static void maybeShutdownRecorder()
     {
-        if (!CarpetPrimaryuanSettings.playerReplay && !CarpetPrimaryuanSettings.fakePlayerScript)
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay) && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerScript))
         {
             // 两条规则都关闭：保存已录制内容，不静默丢弃
             var server = me.primaryuan.carpet.CarpetPrimaryuanServer.currentServer();

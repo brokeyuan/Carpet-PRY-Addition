@@ -43,13 +43,25 @@ public final class TextCommand {
     /** options 键：bad_option 提示与行内补全共用同一份 */
     private static final String[] OPTION_KEYS = {"distance", "scale", "spacing", "hold", "glow", "sound", "drop"};
 
+    /** options 值补全：与 parseOptions 的 clamp 范围一致，仅给常用档位。 */
+    private static List<String> optionValues(String key) {
+        return switch (key) {
+            case "distance" -> List.of("1", "2", "3", "5", "10");
+            case "scale" -> List.of("0.5", "1", "2", "4");
+            case "spacing" -> List.of("0.05", "0.1", "0.2", "0.5", "1", "2");
+            case "hold" -> List.of("20", "40", "60", "100", "200", "600");
+            case "glow", "sound", "drop" -> List.of("true", "false");
+            default -> List.of();
+        };
+    }
+
     // ==================== 注册 ====================
 
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             LiteralArgumentBuilder<CommandSourceStack> text = Commands.literal("text")
                     // 主规则 = false 时整棵命令树不可见（boolean 规则直接判值）
-                    .requires(source -> CarpetPrimaryuanSettings.textAnimation)
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.textAnimation))
                     // 单 greedy 分支：目标前缀（@a / 在线玩家名）在 execute 内剥离，
                     // 目标参数必填，首词非目标时报错
                     .then(Commands.argument("text", StringArgumentType.greedyString())
@@ -101,6 +113,19 @@ public final class TextCommand {
             String typed = remaining.substring(start).toLowerCase(Locale.ROOT);
             // Brigadier 的替换范围基于完整输入，只替换当前选项键。
             SuggestionsBuilder optBuilder = builder.createOffset(builder.getStart() + start);
+            int equals = typed.indexOf('=');
+            if (equals > 0) {
+                String key = typed.substring(0, equals);
+                String valuePrefix = typed.substring(equals + 1);
+                if (!used.contains(key)) {
+                    for (String value : optionValues(key)) {
+                        if (value.startsWith(valuePrefix)) {
+                            optBuilder.suggest(key + "=" + value);
+                        }
+                    }
+                }
+                return optBuilder.buildFuture();
+            }
             for (String key : OPTION_KEYS) {
                 String entry = key + "=";
                 if (!used.contains(key) && entry.startsWith(typed)) {

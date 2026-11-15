@@ -75,10 +75,17 @@ public final class ReplayCodec
             {
                 throw new ReplayFormatException("录像超过大小上限: " + bytes.length);
             }
-            DataInputStream in = new DataInputStream(new LimitedGzipInputStream(bytes, ReplayLimits.MAX_FILE_BYTES));
-            ReplayData data = readData(in);
-            in.close();
-            return data;
+            try (DataInputStream in = new DataInputStream(
+                    new LimitedGzipInputStream(bytes, ReplayLimits.MAX_FILE_BYTES)))
+            {
+                ReplayData data = readData(in);
+                // 读到流尾以校验 GZIP 尾部，避免把截断或校验和错误的录像当作有效数据。
+                if (in.read() != -1)
+                {
+                    throw new ReplayFormatException("录像末尾存在多余数据");
+                }
+                return data;
+            }
         }
         catch (ReplayFormatException e)
         {

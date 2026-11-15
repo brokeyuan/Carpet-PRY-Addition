@@ -426,7 +426,7 @@ public final class BrainManager {
         }
         // 规则被关掉：立即自动卸载，Carpet 手动指令随之恢复（keep 记录保留，
         // 规则重新开启且假人在线时由 sweep 自动恢复脑子）
-        if (!CarpetPrimaryuanSettings.fakePlayerBrain) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerBrain)) {
             detach(player, false);
             return;
         }
@@ -517,7 +517,7 @@ public final class BrainManager {
         // keep 补挂：在线、无有效会话、有记录、规则开启——下线重上（重新 spawn 的
         // 同名假人 UUID 相同）1 秒内自动恢复；模式失效时记录保留、下轮重试。
         // 逐假人 try/catch：单个假人补挂异常不允许打断本轮，连累其余 keep 假人
-        if (!KEEP.isEmpty() && CarpetPrimaryuanSettings.fakePlayerBrain) {
+        if (!KEEP.isEmpty() && CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerBrain)) {
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 if (!(player instanceof EntityPlayerMPFake)) {
                     continue;

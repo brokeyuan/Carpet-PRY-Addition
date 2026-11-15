@@ -93,7 +93,7 @@ public final class HeadAnvilHandler {
      * 再把仍打开的服务端铁砧重算为原版普通改名结果并同步费用。
      */
     public static void onRuleChanged() {
-        if (CarpetPrimaryuanSettings.universalHead || SESSIONS.isEmpty()) return;
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.universalHead) || SESSIONS.isEmpty()) return;
         List<Session> sessions = new ArrayList<>(SESSIONS.values());
         SESSIONS.clear();
         for (Session session : sessions) {
@@ -129,7 +129,7 @@ public final class HeadAnvilHandler {
 
     /** 铁砧改名成功时建立防抖会话；未改名、空名称或非通用头颅不查询。 */
     public static void onNameChanged(AnvilMenu menu, boolean changed) {
-        if (!changed || !CarpetPrimaryuanSettings.universalHead) return;
+        if (!changed || !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.universalHead)) return;
         Player player = ((ItemCombinerMenuAccessor) menu).pry$player();
         if (!(player instanceof ServerPlayer serverPlayer)) return;
         ItemStack input = menu.getSlot(0).getItem();
@@ -160,7 +160,7 @@ public final class HeadAnvilHandler {
 
     /** 原版生成结果后处理：未就绪清空结果槽，就绪则只替换结果物品的皮肤。 */
     public static void afterCreateResult(AnvilMenu menu) {
-        if (!CarpetPrimaryuanSettings.universalHead) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.universalHead)) {
             SESSIONS.remove(menu);
             return;
         }
@@ -196,7 +196,7 @@ public final class HeadAnvilHandler {
 
     /** 未就绪时拒绝一切领取路径（普通点击、Shift 点击、数字键、丢弃）。 */
     public static boolean blocksPickup(AnvilMenu menu) {
-        if (!CarpetPrimaryuanSettings.universalHead) return false;
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.universalHead)) return false;
         Session session = SESSIONS.get(menu);
         return session != null && session.core.blocksPickup();
     }
@@ -236,14 +236,14 @@ public final class HeadAnvilHandler {
         String name = session.core.name();
         HeadSkinResolver.resolve(session.server, name,
                 skin -> {
-                    if (!CarpetPrimaryuanSettings.universalHead) return;
+                    if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.universalHead)) return;
                     if (SESSIONS.get(session.menu) != session) return;
                     // 回调可能早于下一次 Tick 清理：菜单已关闭/换输入/玩家失效时不得刷新。
                     if (!session.valid()) return;
                     if (session.core.complete(revision, skin)) refresh(session.menu);
                 },
                 problem -> {
-                    if (!CarpetPrimaryuanSettings.universalHead) return;
+                    if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.universalHead)) return;
                     if (SESSIONS.get(session.menu) != session) return;
                     if (!session.valid()) return;
                     if (session.core.fail(revision)) notifyFailure(session, problem);

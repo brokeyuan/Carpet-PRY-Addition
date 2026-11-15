@@ -7,13 +7,19 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,6 +61,40 @@ class GameSessionEliminationTest {
             assertEquals(2, leave.eliminatedStatesAtCallback);
         }
         assertEquals("end", logic.events.get(logic.events.size() - 1));
+    }
+
+    @Test
+    void failedResultWriteRetriesWithoutCountingTheSessionTwice(@TempDir Path directory) throws Exception {
+        Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 2);
+        GameSession session = fixture.session(new RecordingLogic());
+        fixture.joinAll(session);
+        session.phase = SessionPhase.COUNTDOWN;
+        session.phaseTicks = GameSession.COUNTDOWN_TICKS;
+        session.tick(null);
+        assertEquals(SessionPhase.RUNNING, session.phase);
+        UUID winner = fixture.players.get(0).id;
+
+        ResultsServer server = unsafe(ResultsServer.class);
+        server.world = directory;
+        Path data = directory.resolve("carpet-pry-addition");
+        Path blocker = data.resolve("fake-game-results.json.tmp");
+        Path file = data.resolve("fake-game-results.json");
+        Files.createDirectories(blocker);
+        FakeGameResults.onServerLoaded(server);
+        try {
+            session.finish(winner);
+            assertFalse(Files.exists(file));
+            assertEquals(1, FakeGameResults.personal(winner, session.resultKey()).wins());
+            assertFalse(FakeGameResults.record(session, false, List.of(winner)));
+
+            Files.delete(blocker);
+            FakeGameResults.onServerClosed();
+            FakeGameResults.onServerLoaded(server);
+            assertEquals(1, FakeGameResults.personal(winner, session.resultKey()).wins());
+            assertEquals(1, FakeGameResults.personal(winner, session.resultKey()).plays());
+        } finally {
+            FakeGameResults.onServerClosed();
+        }
     }
 
     @Test
@@ -432,6 +472,19 @@ class GameSessionEliminationTest {
     }
 
     @SuppressWarnings("unused")
+    private static final class ResultsServer extends DedicatedServer {
+        Path world;
+
+        ResultsServer() {
+            super(null, null, null, null, java.util.Optional.empty(), null, null, null, null, null);
+        }
+
+        @Override
+        public Path getWorldPath(LevelResource resource) {
+            return world;
+        }
+    }
+
     private static final class AirLevel extends ServerLevel {
         private AirLevel() { super(null, null, null, null, null, null, false, 0L, null, false); }
         @Override public void broadcastEntityEvent(net.minecraft.world.entity.Entity entity, byte event) { }

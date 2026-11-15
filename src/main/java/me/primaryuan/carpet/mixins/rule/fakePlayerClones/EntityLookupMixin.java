@@ -30,7 +30,7 @@ public abstract class EntityLookupMixin {
     private <T extends net.minecraft.world.level.entity.EntityAccess> void pry$allowCloneAdd(
             T entity, CallbackInfo ci
     ) {
-        if (!CarpetPrimaryuanSettings.fakePlayerClones) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerClones)) {
             return;
         }
         boolean allowed = CloneAllowlist.isAllowed(entity.getUUID());

@@ -46,7 +46,7 @@ import java.util.Map;
  * - 懒清理兜底：每轮转移时检测源/目标有效性，源无效则移除其全部链接，
  *   目标无效则剔除对应链接——即使 fixBlueMap 关闭也能在最多一个调度周期内清掉；
  * - 监听 ServerLifecycleEvents.SERVER_STOPPING，服务器停止时清空全部链接；
- * - CarpetPrimaryuanSettings.fakePlayerSendto 为 false 时暂停转移（链接保留）。
+ * - CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerSendto) 为 false 时暂停转移（链接保留）。
  */
 public final class SendtoLinkManager {
 
@@ -104,7 +104,7 @@ public final class SendtoLinkManager {
         // 每 tick 检查每个源的调度任务（模式与 DropSlotScheduler 一致）
         ServerTickScheduler.register(server -> {
             // 规则关闭：暂停转移（链接保留，重新开启后恢复）
-            if (!CarpetPrimaryuanSettings.fakePlayerSendto) return true;
+            if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerSendto)) return true;
             if (LINKS.isEmpty()) return true;
             // 快照遍历：tickSource/transferOneStack 在源或全部目标失效时会
             // LINKS.remove 结构性修改本 Map，直接遍历 entrySet 会抛

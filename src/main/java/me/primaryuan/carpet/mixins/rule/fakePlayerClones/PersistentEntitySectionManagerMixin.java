@@ -29,7 +29,7 @@ public abstract class PersistentEntitySectionManagerMixin {
     private <T extends net.minecraft.world.level.entity.EntityAccess> void pry$allowCloneUuid(
             T entity, CallbackInfoReturnable<Boolean> cir
     ) {
-        if (!CarpetPrimaryuanSettings.fakePlayerClones) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerClones)) {
             return;
         }
         boolean allowed = CloneAllowlist.isAllowed(entity.getUUID());

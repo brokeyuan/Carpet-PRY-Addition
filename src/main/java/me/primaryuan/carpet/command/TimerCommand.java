@@ -22,13 +22,16 @@ import me.primaryuan.carpet.handler.countdown.TimerLayout;
 import me.primaryuan.carpet.handler.countdown.TimerMode;
 import me.primaryuan.carpet.handler.countdown.TimerSoundPlan;
 import me.primaryuan.carpet.handler.countdown.TimerStyle;
+import me.primaryuan.carpet.handler.fakegames.FakeGameUi;
 import me.primaryuan.carpet.i18n.ServerI18n;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.selector.EntitySelector;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
@@ -54,6 +57,24 @@ import java.util.concurrent.CompletableFuture;
 public final class TimerCommand {
 
     private static final List<String> TIME_SUGGESTIONS = List.of("10s", "30s", "60s", "5m", "1m30s", "2h");
+    private static final List<PryActionPanel.Action> START = List.of(
+            new PryActionPanel.Action("count_up", "up"),
+            new PryActionPanel.Action("30s", "down 30s"),
+            new PryActionPanel.Action("1m", "down 1m"),
+            new PryActionPanel.Action("5m", "down 5m"),
+            new PryActionPanel.Action("10m", "down 10m"));
+    private static final List<PryActionPanel.Action> CONTROL = List.of(
+            new PryActionPanel.Action("pause", "pause"), new PryActionPanel.Action("resume", "resume"),
+            new PryActionPanel.Action("stop", "stop"), new PryActionPanel.Action("refresh", "status"));
+    private static final List<PryActionPanel.Action> ADJUST = List.of(
+            new PryActionPanel.Action("-10s", "remove 10s"), new PryActionPanel.Action("+10s", "add 10s"),
+            new PryActionPanel.Action("+1m", "add 1m"));
+    private static final List<PryActionPanel.Action> SETTINGS = List.of(
+            new PryActionPanel.Action("bar", "display bar"), new PryActionPanel.Action("center", "display center"),
+            new PryActionPanel.Action("actionbar", "display actionbar"), new PryActionPanel.Action("both", "display both"),
+            new PryActionPanel.Action("simple", "style simple"), new PryActionPanel.Action("normal", "style normal"),
+            new PryActionPanel.Action("fancy", "style fancy"), new PryActionPanel.Action("sound_on", "sound on"),
+            new PryActionPanel.Action("sound_off", "sound off"));
 
     private TimerCommand() {}
 
@@ -62,7 +83,7 @@ public final class TimerCommand {
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("timer")
-                    .requires(TimerCommand::hasLevel2)
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.countdown))
                     .executes(TimerCommand::executeRoot)
                     .then(Commands.literal("down")
                             .then(timeNode(TimerCommand::executeDown)
@@ -90,8 +111,52 @@ public final class TimerCommand {
                             .executes(TimerCommand::executeLabel)))
                     .then(Commands.literal("players").then(Commands.argument("players", EntityArgument.players())
                             .executes(TimerCommand::executePlayers)));
+            var actions = new java.util.ArrayList<>(START);
+            actions.addAll(CONTROL);
+            actions.addAll(ADJUST);
+            actions.addAll(SETTINGS);
+            root.then(PryActionPanel.register(dispatcher, "timer", actions, TimerCommand::showPanel));
             dispatcher.register(root);
         });
+    }
+
+    private static int showPanel(CommandSourceStack source) {
+        CountdownManager manager = CountdownManager.get();
+        source.sendSystemMessage(FakeGameUi.line(ServerI18n.tr("carpet.rule.countdown.name"), " ",
+                PryCommand.backButton()));
+        if (manager.state() == CountdownSession.State.IDLE || manager.state() == CountdownSession.State.RESULT) {
+            MutableComponent choices = Component.empty().append(START.getFirst().button("timer"));
+            for (var action : START.subList(1, START.size())) {
+                choices.append(action.button("timer", action.id(), false));
+            }
+            choices.append(FakeGameUi.suggest(PryActionPanel.text("custom_time"), "/timer down ", null,
+                    ChatFormatting.AQUA));
+            source.sendSystemMessage(choices);
+            if (manager.lastResult() != null) {
+                source.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.command.timer.last_result", manager.lastResult()));
+            }
+            return 1;
+        }
+        sendBriefStatus(source, manager);
+        source.sendSystemMessage(FakeGameUi.line(
+                CONTROL.get(manager.state() == CountdownSession.State.PAUSED ? 1 : 0).button("timer"),
+                CONTROL.get(2).button("timer"), CONTROL.get(3).button("timer")));
+        if (manager.mode() == TimerMode.DOWN) {
+            MutableComponent changes = Component.empty();
+            for (var action : ADJUST) {
+                changes.append(action.button("timer", action.id(), false));
+            }
+            source.sendSystemMessage(changes);
+        }
+        MutableComponent settings = Component.empty();
+        for (var action : SETTINGS) {
+            if (manager.legacy() && !action.id().startsWith("sound_")) continue;
+            boolean selected = manager.layout() != null && action.id().equals(manager.layout().id())
+                    || manager.style() != null && action.id().equals(manager.style().id());
+            settings.append(action.button("timer", PryActionPanel.text(action.id()), selected));
+        }
+        source.sendSystemMessage(settings);
+        return 1;
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, ?> timeNode(Execute handler) {
@@ -196,17 +261,9 @@ public final class TimerCommand {
 
     // ==================== 执行体 ====================
 
-    private static boolean hasLevel2(CommandSourceStack source) {
-        //#if MC <= 12110
-        //$$ return source.hasPermission(2);
-        //#else
-        return Commands.LEVEL_GAMEMASTERS.check(source.permissions());
-        //#endif
-    }
-
-    /** 规则门控：关闭时给出明确提示（树保持可见以便该提示可达） */
+    /** 执行前兜底，防止已解析的指令在规则关闭后继续执行。 */
     private static boolean checkDisabled(CommandSourceStack source) {
-        if (!CarpetPrimaryuanSettings.countdown) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.countdown)) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.timer.disabled"));
             return true;
         }

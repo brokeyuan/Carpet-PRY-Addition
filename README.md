@@ -11,9 +11,9 @@
 
 ## 简介
 
-**Carpet-PRY-Addition** 是一个基于 [Fabric Carpet](https://github.com/gnembon/fabric-carpet) 的服务端扩展模组，主要为 PRY 服务器（Primaryuan Server）开发，在客户端安装时能增加使用体验。新增 **42 条**主规则（另含 2 项配套设置）和 **20 个**根命令（另含 /fg 别名及 /player 子命令扩展），涵盖假人管理增强、玩家缩放、服务器管理、模组兼容性修复、功能移植、玩家交互和生存特性扩展。
+**Carpet-PRY-Addition** 是一个基于 [Fabric Carpet](https://github.com/gnembon/fabric-carpet) 的服务端扩展模组，主要为 PRY 服务器（Primaryuan Server）开发，在客户端安装时能增加使用体验。新增 **42 条**主规则（另含 2 项配套规则）和 **21 个**根命令（另含 /fg 别名及 /player 子命令扩展），涵盖假人管理增强、玩家缩放、服务器管理、模组兼容性修复、功能移植、玩家交互和生存特性扩展。
 
-除 `ridingPlayersClientInteract` 客户端规则与 `countdown` 默认开启外，其余规则默认关闭，按需启用。
+服务端功能默认关闭，客户端的 `ridingPlayersClientInteract` 默认开启。启用所需规则后，输入 `/pry` 浏览当前可用的功能。
 
 ## 文档
 
@@ -33,14 +33,14 @@
 3. 可选前置：[skinrestorer](https://modrinth.com/mod/skinrestorer)（仅假人皮肤功能需要）
 4. 将 mod JAR 文件放入服务器的 `mods/` 文件夹
 5. 本模组为**服务端模组**，玩家无需安装；客户端可选安装，提供两项客户端功能——`ridingPlayersClientInteract`（头上有乘客时仍可交互）与玩家缩放的视野（FOV）补偿
-6. 除 `ridingPlayersClientInteract` 与 `countdown` 默认开启外，其余规则默认关闭，使用 `/carpet` 命令或配置文件按需启用
+6. 使用 `/carpet` 按需开启服务端功能。带指令的规则可直接选择 OP 等级
 
 ## 配置存储
 
-- 规则值随存档存于 `<存档>/carpet.conf`（carpet 原生）；标记 `SERVER` 分类的规则跟随服务器，钉值存于 `config/carpet-pry-addition/server-rules.json`，启动时压过存档值
+- 规则值随存档存于 `<存档>/carpet.conf`（carpet 原生），含规则里的指令权限
 - `/tppset` 站点、`/pvp` 和平名单、`/patnod` 偏好随存档存于 `<存档>/carpet-pry-addition/`，旧版 `config/carpet-pry-*.json` 首次启动自动迁移
 - `serverTransfer` 服务器列表跟随服务器，存于 `config/carpet-pry-addition/tpto.json`
-- 数据文件带版本号信封，降级运行旧版模组不会破坏新格式文件
+- JSON 配置带格式版本。珍珠站、画作和战绩跟随存档，跨服列表跟随服务端。
 
 ## 依赖
 
@@ -121,7 +121,7 @@
 - `invisibleInTallGrass`：头部位于高草丛时自动隐身
 - `moreEndCrystalTypes`：允许把末地水晶放在哭泣的黑曜石上（`invulnerable` 放出无敌水晶）
 - `textAnimation`：`/text @a|玩家名 <文本>` 播放米塔字幕，原版客户端可用；前 12 名接收者显示实体字幕，其余使用 actionbar 打字机
-- `countdown`：`/timer down 60s` 倒计时、`/timer up` 正计时，统一暂停/恢复/停止与四种展示位置、三档效果；旧 /countdown 语法保留兼容，默认开启
+- `countdown`：`/timer down 60s` 倒计时、`/timer up` 正计时，统一暂停/恢复/停止与四种展示位置、三档效果；旧 /countdown 语法保留兼容，默认关闭
 - `fakeGames`：`/fg` 小游戏（草地是岩浆、123木头人、鬼抓人、热土豆、射击、鞘翅、贪吃蛇等十六种），纯服务端虚拟判定，失败只是虚拟图腾淘汰，不改世界不清背包；创建/调整/开始权限分开并可管理员在线接管，准备页与开局共用检查，结束后可续局；`/fg goal` 仅发起者或管理员可在本局区域内设置
 - `magicBrush`：`/magicbrush on|off|pen|color|width|depth|smooth|undo|redo|clear` 绘制立体笔触，笔尖贴第一个碰撞方块表面、同平面画过砖缝、出墙自动续笔，副手非空时优先、否则主手物品决定外观（染料定色/方块即材质/物品条痕），自由移动转视角，F 落笔/抬笔，抬笔时潜行+F/滚轮调参，管理员 `admin clear` 按玩家/维度/全局清画，画作持久化；共线固定段显示层合并，显示缓存 4096，按距离分批回收
 

@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.handler.fakegames.FakeGameManager;
 import me.primaryuan.carpet.handler.fakegames.FakeGamePermissions;
@@ -61,8 +62,93 @@ public final class FgCommand {
                 }
                 return builder.buildFuture();
             };
+    private static final SuggestionProvider<CommandSourceStack> RESULT_SESSION_SUGGESTIONS =
+            (context, builder) -> {
+                String sessionId = FakeGameManager.get().finishedSessionId();
+                if (sessionId != null) {
+                    builder.suggest(sessionId);
+                }
+                return builder.buildFuture();
+            };
+    private static final SuggestionProvider<CommandSourceStack> SESSION_VALUE_SUGGESTIONS =
+            (context, builder) -> {
+                GameSession session = currentSession(context, "session");
+                String key = argumentOrNull(context, "key");
+                if (session != null && key != null) {
+                    suggestSettingValues(session.type, key, session.option("mode"), builder);
+                }
+                return builder.buildFuture();
+            };
+    private static final SuggestionProvider<CommandSourceStack> PREFS_KEY_SUGGESTIONS =
+            (context, builder) -> {
+                String game = argumentOrNull(context, "game");
+                GameType type = game == null ? null : GameType.byId(game.toLowerCase(Locale.ROOT));
+                if (type != null) {
+                    for (GameType.Setting setting : type.settings()) {
+                        builder.suggest(setting.key());
+                    }
+                }
+                return builder.buildFuture();
+            };
+    private static final SuggestionProvider<CommandSourceStack> PREFS_VALUE_SUGGESTIONS =
+            (context, builder) -> {
+                String game = argumentOrNull(context, "game");
+                String key = argumentOrNull(context, "key");
+                GameType type = game == null ? null : GameType.byId(game.toLowerCase(Locale.ROOT));
+                if (type != null && key != null) {
+                    suggestSettingValues(type, key, null, builder);
+                }
+                return builder.buildFuture();
+            };
+    private static final SuggestionProvider<CommandSourceStack> ADMIN_RADIUS_SUGGESTIONS =
+            numericSuggestions("8", "16", "32", "48", "64", "96", "128");
+    private static final SuggestionProvider<CommandSourceStack> ADMIN_BOUNDARY_SUGGESTIONS =
+            numericSuggestions("4", "8", "12", "20", "30", "40");
+    private static final SuggestionProvider<CommandSourceStack> PRESET_MIN_Y_SUGGESTIONS =
+            numericSuggestions("-64", "-48", "-32", "-16", "0");
+    private static final SuggestionProvider<CommandSourceStack> PRESET_MAX_Y_SUGGESTIONS =
+            numericSuggestions("1", "32", "64", "96", "128");
+    private static final SuggestionProvider<CommandSourceStack> PRESET_SIZE_SUGGESTIONS =
+            numericSuggestions("8", "16", "32", "64", "128", "192", "256");
     private static final Map<String, Long> LAST_INVITE = new LinkedHashMap<>();
     private static final long INVITE_COOLDOWN_MS = 3000L;
+
+    private static SuggestionProvider<CommandSourceStack> numericSuggestions(String... values) {
+        List<String> candidates = List.of(values);
+        return (context, builder) -> {
+            CommandSupport.suggestMatching(builder, candidates);
+            return builder.buildFuture();
+        };
+    }
+
+    private static String argumentOrNull(CommandContext<CommandSourceStack> context, String name) {
+        try {
+            return StringArgumentType.getString(context, name);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static void suggestSettingValues(GameType type, String key, String mode, SuggestionsBuilder builder) {
+        for (GameType.Setting setting : type.visibleSettings(mode)) {
+            if (!setting.key().equals(key)) {
+                continue;
+            }
+            List<String> values = new ArrayList<>(setting.choices());
+            if (setting.numeric()) {
+                String min = setting.integer() ? Long.toString((long) setting.min()) : Double.toString(setting.min());
+                String max = setting.integer() ? Long.toString((long) setting.max()) : Double.toString(setting.max());
+                if (!values.contains(min)) {
+                    values.add(min);
+                }
+                if (!values.contains(max)) {
+                    values.add(max);
+                }
+            }
+            CommandSupport.suggestMatching(builder, values);
+            return;
+        }
+    }
 
     private FgCommand() {}
 
@@ -75,7 +161,7 @@ public final class FgCommand {
 
     private static LiteralArgumentBuilder<CommandSourceStack> build(String literal) {
         return Commands.literal(literal)
-                .requires(source -> CarpetPrimaryuanSettings.fakeGames)
+                .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakeGames))
                 .executes(FgCommand::executePanel)
                 .then(Commands.literal("list").executes(FgCommand::executeList))
                 .then(Commands.literal("info")
@@ -100,6 +186,7 @@ public final class FgCommand {
                 .then(withSession(Commands.literal("again"), FgCommand::executeAgain))
                 .then(Commands.literal("results")
                         .then(Commands.argument("session", StringArgumentType.word())
+                                .suggests(RESULT_SESSION_SUGGESTIONS)
                                 .executes(FgCommand::executeResults)))
                 .then(Commands.literal("invite")
                         .executes(FgCommand::executeInvite)
@@ -112,6 +199,7 @@ public final class FgCommand {
                                 .then(Commands.argument("key", StringArgumentType.word())
                                         .suggests(SETTING_SUGGESTIONS)
                                         .then(Commands.argument("value", StringArgumentType.word())
+                                                .suggests(SESSION_VALUE_SUGGESTIONS)
                                                 .executes(FgCommand::executeSet)))))
                 .then(Commands.literal("savedefault")
                         .then(Commands.argument("session", StringArgumentType.word())
@@ -121,8 +209,9 @@ public final class FgCommand {
                         .then(Commands.argument("game", StringArgumentType.word())
                                 .suggests(GAME_SUGGESTIONS)
                                 .then(Commands.argument("key", StringArgumentType.word())
-                                        .suggests(SETTING_SUGGESTIONS)
+                                        .suggests(PREFS_KEY_SUGGESTIONS)
                                         .then(Commands.argument("value", StringArgumentType.word())
+                                                .suggests(PREFS_VALUE_SUGGESTIONS)
                                                 .executes(FgCommand::executePrefs)))))
                 .then(Commands.literal("word")
                         .then(Commands.argument("session", StringArgumentType.word())
@@ -150,9 +239,11 @@ public final class FgCommand {
                                 .then(Commands.literal("off").executes(ctx -> setTempRules(ctx, false))))
                         .then(Commands.literal("radius")
                                 .then(Commands.argument("value", IntegerArgumentType.integer(8, 128))
+                                        .suggests(ADMIN_RADIUS_SUGGESTIONS)
                                         .executes(FgCommand::executeAdminRadius)))
                         .then(Commands.literal("boundary")
                                 .then(Commands.argument("ticks", IntegerArgumentType.integer(4, 40))
+                                        .suggests(ADMIN_BOUNDARY_SUGGESTIONS)
                                         .executes(FgCommand::executeAdminBoundary)))
                         .then(Commands.literal("access")
                                 .then(Commands.argument("action", StringArgumentType.word())
@@ -177,14 +268,19 @@ public final class FgCommand {
         return Commands.literal("preset")
                 .then(Commands.argument("name", StringArgumentType.word())
                         .then(Commands.argument("radius", IntegerArgumentType.integer(8, 128))
+                                .suggests(ADMIN_RADIUS_SUGGESTIONS)
                                 .then(Commands.argument("minY", IntegerArgumentType.integer(-64, 0))
+                                        .suggests(PRESET_MIN_Y_SUGGESTIONS)
                                         .then(Commands.argument("maxY", IntegerArgumentType.integer(1, 128))
+                                                .suggests(PRESET_MAX_Y_SUGGESTIONS)
                                                 .executes(FgCommand::executeAdminPreset)
                                                 .then(Commands.literal("rect")
                                                         .then(Commands.argument("width",
                                                                         IntegerArgumentType.integer(2, 256))
+                                                                .suggests(PRESET_SIZE_SUGGESTIONS)
                                                                 .then(Commands.argument("length",
                                                                                 IntegerArgumentType.integer(2, 256))
+                                                                        .suggests(PRESET_SIZE_SUGGESTIONS)
                                                                         .executes(FgCommand::executeAdminPresetRect))))))));
     }
 
@@ -202,8 +298,9 @@ public final class FgCommand {
     private static int executePanel(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         source.sendSystemMessage(FakeGameUi.separator());
-        source.sendSystemMessage(Component.literal("§6§l" +
-                ServerI18n.tr("carpetprimaryuan.fakegames.panel.title").getString()));
+        source.sendSystemMessage(FakeGameUi.line(
+                ServerI18n.tr("carpetprimaryuan.fakegames.panel.title").copy().withStyle(ChatFormatting.GOLD),
+                " ", PryCommand.backButton()));
         source.sendSystemMessage(FakeGameUi.line(
                 FakeGameUi.button(tr("panel.games"), "/fakegame list", tr("panel.games_hover")),
                 Component.literal("  "),

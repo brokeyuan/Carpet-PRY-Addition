@@ -1,5 +1,6 @@
 package me.primaryuan.carpet.mixins.rule.playerReplay;
 
+import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.replay.recorder.ReplayRecorder;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.phys.HitResult;
@@ -28,8 +29,8 @@ public abstract class ReplayCaptureMixin
 
     private void pry$record(java.util.function.Consumer<me.primaryuan.carpet.replay.recorder.CaptureSink> fn)
     {
-        if (me.primaryuan.carpet.CarpetPrimaryuanSettings.playerReplay
-                || me.primaryuan.carpet.CarpetPrimaryuanSettings.fakePlayerScript)
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay)
+                || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerScript))
         {
             net.minecraft.server.level.ServerPlayer p = ((ServerGamePacketListenerImpl) (Object) this).player;
             ReplayRecorder.dispatch(p, fn);

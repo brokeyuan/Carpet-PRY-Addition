@@ -48,7 +48,7 @@ public class TptoCommand {
 
             // === /tpto — 玩家传送命令（规则关闭时整棵命令不可见）===
             LiteralArgumentBuilder<CommandSourceStack> tptoRoot = Commands.literal("tpto")
-                    .requires(source -> CarpetPrimaryuanSettings.serverTransfer);
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.serverTransfer));
 
             // /tpto <server> — 传送（标识或展示名；greedy 使裸中文/含空格展示名可直接输入）
             tptoRoot.then(Commands.argument(SERVER_ARG, StringArgumentType.greedyString())
@@ -61,7 +61,7 @@ public class TptoCommand {
 
             // === /tptoset — 服务器管理命令（规则关闭或非管理员时整棵不可见）===
             LiteralArgumentBuilder<CommandSourceStack> setRoot = Commands.literal("tptoset")
-                    .requires(source -> CarpetPrimaryuanSettings.serverTransfer && CommandSupport.isAdmin(source));
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.serverTransfer) && CommandSupport.isAdmin(source));
 
             // /tptoset — 展示已配置服务器（每行可点击删除）
             setRoot.executes(TptoCommand::manageList);

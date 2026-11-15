@@ -1,5 +1,6 @@
 package me.primaryuan.carpet.command;
 
+import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.util.TestRegistries;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
@@ -10,6 +11,8 @@ import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import sun.misc.Unsafe;
 
@@ -22,6 +25,17 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 异步发放前必须按发起时确定的授权来源复核当前权限；无法确认时拒绝。 */
 class HeadPermissionRecheckTest {
     @BeforeAll static void bootstrap() { TestRegistries.bootstrap(); }
+
+    private String previous;
+
+    @BeforeEach void restrictGrant() {
+        previous = CarpetPrimaryuanSettings.universalHead;
+        CarpetPrimaryuanSettings.universalHead = "4";
+    }
+
+    @AfterEach void restoreRule() {
+        CarpetPrimaryuanSettings.universalHead = previous;
+    }
 
     @Test void offlineAuthorizerIsRejectedEvenWithAdminSnapshot() {
         TestAuthorizer authorizer = authorizer(PermissionSet.ALL_PERMISSIONS);
@@ -83,11 +97,11 @@ class HeadPermissionRecheckTest {
         assertNull(HeadCommand.authorizerIn(console(), List.of(target)));
     }
 
-    @Test void currentlyAdminReadsLivePermission() {
+    @Test void currentlyAllowedReadsLivePermission() {
         TestAuthorizer player = authorizer(PermissionSet.ALL_PERMISSIONS);
-        assertTrue(HeadCommand.currentlyAdmin(player));
+        assertTrue(HeadCommand.currentlyAllowed(player));
         player.permissions = PermissionSet.NO_PERMISSIONS;
-        assertFalse(HeadCommand.currentlyAdmin(player));
+        assertFalse(HeadCommand.currentlyAllowed(player));
     }
 
     private static CommandSourceStack stack(CommandSource source, PermissionSet permissions,
@@ -128,6 +142,10 @@ class HeadPermissionRecheckTest {
 
         TestAuthorizer() {
             super(null, null, null, null);
+        }
+
+        @Override public CommandSourceStack createCommandSourceStack() {
+            return stack(commandSource, permissions, this);
         }
 
         @Override public PermissionSet permissions() {

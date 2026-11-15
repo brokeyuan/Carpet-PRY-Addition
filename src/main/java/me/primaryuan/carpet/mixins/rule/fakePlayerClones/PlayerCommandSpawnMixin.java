@@ -42,7 +42,7 @@ public abstract class PlayerCommandSpawnMixin {
             com.mojang.brigadier.context.CommandContext<CommandSourceStack> context,
             CallbackInfoReturnable<Integer> cir
     ) {
-        if (!CarpetPrimaryuanSettings.fakePlayerClones) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerClones)) {
             return;
         }
         String name;

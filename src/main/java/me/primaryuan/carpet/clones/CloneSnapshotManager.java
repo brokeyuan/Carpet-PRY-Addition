@@ -2,6 +2,8 @@ package me.primaryuan.carpet.clones;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
@@ -13,9 +15,11 @@ import net.minecraft.world.phys.Vec3;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -95,7 +99,21 @@ public final class CloneSnapshotManager {
                 m.gameMode = p.gameMode.getGameModeForPlayer().getName();
                 snap.members.add(m);
             }
-            Path file = fileOf(server, group.name());
+            return save(fileOf(server, group.name()), snap);
+        } catch (Throwable t) {
+            LOGGER.error("[pry:clones] save snapshot {} failed", group.name(), t);
+            return false;
+        }
+    }
+
+    static boolean save(Path file, GroupSnapshot snap) {
+        try {
+            // Recheck the file even if it was never loaded by this server (e.g. a fresh spawn).
+            try {
+                readSupportedSnapshot(file);
+            } catch (NoSuchFileException ignored) {
+                // A group's first snapshot has no existing file to protect.
+            }
             Files.createDirectories(file.getParent());
             Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
             Files.writeString(tmp, GSON.toJson(snap), StandardCharsets.UTF_8);
@@ -105,31 +123,53 @@ public final class CloneSnapshotManager {
             } catch (AtomicMoveNotSupportedException e) {
                 Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
             }
-            LOGGER.info("[pry:clones] saved snapshot {} ({} members)", group.name(), snap.members.size());
+            LOGGER.info("[pry:clones] saved snapshot {} ({} members)", file, snap.members.size());
             return true;
-        } catch (Throwable t) {
-            LOGGER.error("[pry:clones] save snapshot {} failed", group.name(), t);
+        } catch (IOException | RuntimeException e) {
+            LOGGER.error("[pry:clones] cannot save snapshot {}", file, e);
             return false;
         }
     }
 
     public static GroupSnapshot load(MinecraftServer server, String name) {
+        return load(fileOf(server, name));
+    }
+
+    static GroupSnapshot load(Path file) {
         try {
-            Path file = fileOf(server, name);
-            if (!Files.exists(file)) {
-                return null;
-            }
-            GroupSnapshot snap = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8),
-                    GroupSnapshot.class);
-            if (snap == null || snap.members == null) {
-                return null;
-            }
+            GroupSnapshot snap = GSON.fromJson(readSupportedSnapshot(file), GroupSnapshot.class);
             normalize(snap);
             return snap;
-        } catch (Throwable t) {
-            LOGGER.error("[pry:clones] load snapshot {} failed", name, t);
+        } catch (NoSuchFileException ignored) {
+            return null;
+        } catch (IOException | RuntimeException e) {
+            LOGGER.error("[pry:clones] cannot load snapshot {}", file, e);
             return null;
         }
+    }
+
+    private static JsonObject readSupportedSnapshot(Path file) throws IOException {
+        JsonObject root;
+        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            root = GSON.fromJson(reader, JsonObject.class);
+        }
+        if (root == null) {
+            throw new IOException("empty clone snapshot");
+        }
+        JsonElement rawVersion = root.get("schemaVersion");
+        if (rawVersion != null) {
+            if (!rawVersion.isJsonPrimitive() || !rawVersion.getAsJsonPrimitive().isNumber()) {
+                throw new IOException("invalid clone snapshot schema version");
+            }
+            int version = rawVersion.getAsBigDecimal().intValueExact();
+            if (version < 0 || version > SCHEMA_VERSION) {
+                throw new IOException("unsupported clone snapshot schema version " + version);
+            }
+        }
+        if (!root.has("members") || !root.get("members").isJsonArray()) {
+            throw new IOException("clone snapshot is missing its members array");
+        }
+        return root;
     }
 
     /** 旧快照迁移：缺少 cloneId 时按原顺序分配，保证显示 UUID 可复算 */

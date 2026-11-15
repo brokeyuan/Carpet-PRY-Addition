@@ -53,4 +53,27 @@ class CommandCompletionTest {
         contains(suggest(PlayerBrainCommand.class, "suggestModes", input, 20), input,
                 "/player Steve brain zombie keep");
     }
+
+    @Test
+    void textEmptyOptionValueListsPresets() throws Exception {
+        String input = "/text @a hello|hold=";
+        contains(suggest(TextCommand.class, "suggestInput", input, 6), input,
+                "/text @a hello|hold=20");
+        contains(suggest(TextCommand.class, "suggestInput", input, 6), input,
+                "/text @a hello|hold=600");
+    }
+
+    @Test
+    void textOptionValueFiltersByPrefix() throws Exception {
+        String input = "/text @a hello|distance=1";
+        contains(suggest(TextCommand.class, "suggestInput", input, 6), input,
+                "/text @a hello|distance=10");
+    }
+
+    @Test
+    void textBooleanOptionValuePresets() throws Exception {
+        String input = "/text @a hello|glow=t";
+        contains(suggest(TextCommand.class, "suggestInput", input, 6), input,
+                "/text @a hello|glow=true");
+    }
 }

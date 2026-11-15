@@ -341,7 +341,7 @@ public final class ChatPunishmentManager {
 
     /** 玩家当前生效的惩罚模式；规则关闭、无记录或已到期返回 null；发送者可为 null */
     public static PunishmentMode modeOf(ServerPlayer player) {
-        if (player == null || !CarpetPrimaryuanSettings.chatPunishment) {
+        if (player == null || !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.chatPunishment)) {
             return null;
         }
         Entry entry = STORE.punishments.get(player.getUUID().toString());

@@ -2,7 +2,7 @@
 
 > Mod ID: `carpet-pry-addition` | Version: `1.3.1`
 >
-> Total: **42 main rules** (`whoCalledMeSound` / `whoCalledMeHighlight` are documented inline as companion rules in the whoCalledMe section)
+> Total: **42 main rules** (`whoCalledMeSound` / `whoCalledMeHighlight` are companion rules)
 >
 > **Tip: Use `Ctrl+F` to quickly find the rule you want**
 
@@ -10,7 +10,13 @@
 
 ## Rule Scope
 
-Rule values are stored per world in `<world>/carpet.conf` by default. Rules tagged with the `SERVER` category follow the server instead: pinned values live in `config/carpet-pry-addition/server-rules.json` and override the world's values on startup (for permission-style rules that must not drift with a synced world). To unpin, edit or delete the entry in server-rules.json directly; `/carpet removeDefault` on a SERVER rule merely re-pins the default value.
+Feature rules and their command access levels are stored per world in `<world>/carpet.conf`. Independent server settings such as the transfer list are stored in versioned JSON files under `config/carpet-pry-addition/`.
+
+## Command permissions
+
+Feature rules with commands default to `false`. Each rule offers Carpet's options in order: `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4`. For example, `/carpet playerHat false` disables hats, `true` or `0` allows all players, and `ops` uses Carpet's operator threshold. Numeric values set the minimum level. Use `/carpet setDefault playerHat ops` to keep a change across restarts. Administrative subcommands keep their own checks. `playerScale` and `peacefulPlayers` retain `self` and `everyone`. `patPatPlayers` retains `sneak`. Player replays and fake player scripts share recording tools. Phantom playback requires access under `playerReplay`.
+
+On upgrade, the previous server-wide permission is imported into each already-enabled feature rule for the save. A previous restriction takes precedence when a legacy mode and a restricted permission cannot be represented as one value.
 
 ## Quick Navigation
 
@@ -73,9 +79,9 @@ Use fake players to quickly use pearl teleport stations. When set to true, enabl
 |----------|-------|
 | **Rule Name** | `fakePlayerTpp` |
 | **Description** | Use fake players to trigger pearl teleport stations, with station completion by internal or display name. /tpp requires Carpet TIS Addition. |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `BOT`, `COMMAND` |
 
 ---
@@ -89,7 +95,7 @@ Customize the fake player list suggested by /player. Use ',' to separate each na
 | **Rule Name** | `fakePlayerNameSuggestions` |
 | **Description** | Customize the fake player names suggested by the /player command, separated by ',' |
 | **Type** | `string` |
-| **Default Value** | `Steve,Alex` |
+| **Default Value** | Empty (use Carpet suggestions) |
 | **Suggested Options** | `Steve,Alex`, `Pry,hsds`, `Pry,hsds,Firework,Food`, `` |
 | **Categories** | `PRIMARYUAN`, `BOT` |
 
@@ -147,9 +153,9 @@ Adds a dropall sub-command to /player `<name>` that drops the fake player's whol
 |----------|-------|
 | **Rule Name** | `fakePlayerDropAll` |
 | **Description** | Add /player dropall to empty a fake player’s inventory immediately or drop its contents one stack at a time at a chosen pace. |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `BOT`, `COMMAND` |
 
 ---
@@ -162,9 +168,9 @@ Adds a sendto sub-command to /player `<name>` creating one-way inventory item fl
 |----------|-------|
 | **Rule Name** | `fakePlayerSendto` |
 | **Description** | Add /player sendto to transfer inventory items between fake players at a chosen pace. Links do not survive restarts. |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `BOT`, `COMMAND` |
 
 ---
@@ -212,9 +218,9 @@ While a brain is attached, Carpet manual movement, attack and use actions are pa
 |----------|-------|
 | **Rule Name** | `fakePlayerBrain` |
 | **Description** | Add /player brain to let fake players act using vanilla mob behavior. |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `BOT`, `COMMAND` |
 
 ### fakePlayerClones - Same-UUID Fake Player Clones
@@ -232,9 +238,9 @@ Allows multiple real Carpet fake players to share one UUID and skin online at th
 |------|-----|
 | **Rule Name** | `fakePlayerClones` |
 | **Description** | Allow multiple real Carpet fakes sharing one UUID and skin online at once, with independent positions and a shared inventory. |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `BOT` |
 
 ---
@@ -251,7 +257,7 @@ Fixes the issue where higher versions of Xaero combined with LuckPerms cause fak
 | **Description** | Fix fake player data loss issue with newer Xaero versions when used with LuckPerms |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `BUGFIX` |
 
 #### Related Issues
@@ -272,7 +278,7 @@ Fixes fake players not triggering Fabric API connection events, causing mods lik
 | **Description** | Fix fake players not triggering Fabric API connection events, causing mods like BlueMap to fail tracking fake player join/leave |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `BUGFIX` |
 
 #### Related Issues
@@ -293,7 +299,7 @@ Fixes the client-side position desync when an end crystal (including invulnerabl
 | **Description** | Fix client-side position desync when end crystals are pushed by pistons. |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `BUGFIX` |
 
 Position changes are synchronized to observers, including invulnerable crystals. Disable the rule to restore vanilla behavior.
@@ -310,7 +316,7 @@ Fixes incorrect support-block resends and suppresses the `Player <x> standing on
 | **Description** | Fixes incorrect support-block resends and suppresses the standing-on-air INFO log. Only affects 26.3. |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `BUGFIX` |
 
 Defers support-block resends until after player movement and suppresses the standing-on-air INFO log. Resends and the 200-tick cooldown remain active. Disabling the rule restores vanilla behavior; only 26.3 is affected.
@@ -334,7 +340,7 @@ Allows players to sleep during the day. After sleeping, the time switches to nig
 | **Description** | Allow players to sleep during the day, switches to night after sleeping (referenced from PCA) |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `PORTING`, `SURVIVAL` |
 
 ---
@@ -349,7 +355,7 @@ Allows the use of non-ASCII characters in command arguments (Chinese, Japanese, 
 | **Description** | Allow non-ASCII characters (Chinese, Japanese, Korean, etc.) in command arguments, can be used to summon fake players with Chinese names (ported from YACA) |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `PORTING` |
 
 ---
@@ -364,9 +370,9 @@ While holding a Totem of Undying, right-click a player's head to ride on top of 
 |----------|-------|
 | **Rule Name** | `ridingPlayers` |
 | **Description** | While holding a Totem of Undying, right-click a player's head to ride on top of them (torso does nothing; fake players excluded) |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 ---
@@ -379,9 +385,9 @@ While holding a Totem of Undying, right-click a player's legs to pick them up on
 |----------|-------|
 | **Rule Name** | `pickupPlayers` |
 | **Description** | While holding a Totem of Undying, right-click a player's legs to pick them up onto your head (torso does nothing; fake players excluded) |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 ---
@@ -411,7 +417,7 @@ When a player's game mode changes, players on top will dismount.
 | **Description** | When the player's game mode changes, dismount passengers on head |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 ---
@@ -426,7 +432,7 @@ Requires client installation. When there are passengers on top, you can still in
 | **Description** | Client-side required: allows interacting with blocks/entities while having passengers on head |
 | **Type** | `boolean` |
 | **Default Value** | `true` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE`, `CLIENT` |
 
 ---
@@ -441,7 +447,7 @@ Enables /pvp to toggle PVP per player: two-way protection, self-damage unaffecte
 | **Description** | Toggle PVP per player with /pvp. Disabled players cannot damage or be damaged by other players; settings survive restarts. |
 | **Type** | `string` |
 | **Default Value** | `"false"` |
-| **Suggested Options** | `false`, `true`, `self`, `everyone` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4`, `self`, `everyone` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `COMMAND` |
 
 ---
@@ -456,7 +462,7 @@ Right-click another real player’s head to pat them: hearts, a soft directional
 | **Description** | Right-click another real player’s head to pat them, with hearts, a soft sound and a brief crouch. Works with any item and preserves vanilla interactions. |
 | **Type** | `string` |
 | **Default Value** | `"false"` |
-| **Suggested Options** | `false`, `true`, `sneak` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4`, `sneak` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 `true` allows patting freely; `sneak` requires sneaking. Cooldown starts at 10 ticks, shortens by 2 per combo hit to a 3-tick minimum, and resets after 20 idle ticks. Vanilla interaction reach applies.
@@ -477,26 +483,26 @@ When a chat message contains a player's name, the mentioned player gets a remind
 | **Description** | Notify players by sound and title when named in chat, and highlight their names. Can be limited to @mentions. |
 | **Type** | `string` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true`, `mention` |
+| **Suggested Options** | `true`, `false`, `mention` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 Matching is case-insensitive. In `true` mode, any substring matches, with longer names taking precedence (`timy` does not also notify `Tim`). In `mention` mode only `@name` matches. Mentioning yourself works; fake players are not notified.
 
-**Companion rules**: `whoCalledMeSound` defaults to `ding`; options are `false`, `true` (alias of `ding`), `ding`, `levelup`, `bell`, `pling` and `hit`. Sounds play three times, 6 ticks apart. `whoCalledMeHighlight` defaults to `aqua` and accepts all 16 vanilla colors, `rainbow` or `false`. `false` disables recoloring; unknown values, including old `none`, fall back to the default.
+**Companion rules**: `whoCalledMeSound` defaults to `ding`; options are `true`, `false` (alias of `ding`), `ding`, `levelup`, `bell`, `pling` and `hit`. Sounds play three times, 6 ticks apart. `whoCalledMeHighlight` defaults to `aqua` and accepts all 16 vanilla colors, `rainbow` or `false`. `false` disables recoloring; unknown values, including old `none`, fall back to the default.
 
 Online player names are highlighted in player chat and the notification title. Other message styles are retained; system messages such as `/say` are unaffected. Titles fade in for 0.25 s, stay for 3 s, and fade out for 0.5 s. Long titles are cropped to 40 display-width units (CJK characters count as 2), retaining the first matched name. Decorated signed chat may carry an “unverified” badge; unsigned offline-mode chat is unaffected.
 
 ### chatPunishment - Chat Punishment
 
-Admins can punish a player's public chat via /chatpunish; each player can only have one punishment at a time.
+Authorized players can punish a player's public chat via /chatpunish; each player can only have one punishment at a time.
 
 | Property | Value |
 |----------|-------|
 | **Rule Name** | `chatPunishment` |
-| **Description** | Admins can punish players' public chat via /chatpunish (mute/tape/cat/idiot/censor/villager/stutter/reverse, one per player), with optional duration. Only the default display is rewritten; commands and private messages are unaffected. |
-| **Type** | `boolean` |
+| **Description** | Authorized players can punish players' public chat via /chatpunish (mute/tape/cat/idiot/censor/villager/stutter/reverse, one per player), with optional duration. Only the default display is rewritten; commands and private messages are unaffected. |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `COMMAND`, `FEATURE` |
 
 The eight modes, using `今晚去挖矿，谁一起？` as the example:
@@ -512,7 +518,7 @@ The eight modes, using `今晚去挖矿，谁一起？` as the example:
 | `stutter` | Stuttering repeat: `今、今晚去挖、挖矿，谁、谁一起？` (one repeat every 3 characters; punctuation and emoji are not repeated but count toward the stride) |
 | `reverse` | Reverses by grapheme cluster: `？起一谁，矿挖去晚今` (emoji sequences stay intact) |
 
-Commands are admin-only (permission level 4): `/chatpunish set <player> <mode> [duration]` sets or replaces a punishment; the duration is `number+s/m/h/d` (e.g. `10m`, `1h`, `1d`), permanent when omitted, and lifts automatically on expiry. `/chatpunish clear <player>` removes one, `/chatpunish list` lists active punishments. Player names resolve through the vanilla profile mechanism (same as /ban): online completion, offline lookup via the profile cache, recorded by UUID with no guessed profiles.
+Access is controlled by `chatPunishment`. `/chatpunish set <player> <mode> [duration]` sets or replaces a punishment; the duration is `number+s/m/h/d` (e.g. `10m`, `1h`, `1d`), permanent when omitted, and lifts automatically on expiry. `/chatpunish clear <player>` removes one, `/chatpunish list` lists active punishments. Player names resolve through the vanilla profile mechanism (same as /ban): online completion, offline lookup via the profile cache, recorded by UUID with no guessed profiles.
 
 Punishments run on real time (no tick or playtime dependency) and survive restarts and relogs; records are stored in `<world>/carpet-pry-addition/chatpunish.json`. With the rule off, chat stays untouched and records are kept; unexpired punishments resume when the rule is re-enabled. Rewriting goes through the vanilla ChatDecorator extension point and is broadcast as unsigned content alongside the signed message, leaving signature validation intact. Only the default display is replaced; the signed original remains and may be shown by secure-chat settings or the modified marker, so this is not content filtering. Only public chat is affected — commands, private messages and system messages are untouched. With whoCalledMe enabled, both name highlighting and notifications use the rewritten text.
 
@@ -526,9 +532,9 @@ Right-click air with the main hand to swap whole hat stacks; tools, usable items
 |----------|-------|
 | **Rule Name** | `playerHat` |
 | **Description** | Right-click air with the main hand to swap whole hat stacks; tools, usable items and a nonempty offhand disable this shortcut. The shortcut is blocked while the head holds a helmet, turtle shell or totem of undying; /hat still swaps. Includes head-slot totem protection |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `COMMAND` |
 
 Right-click air with an ordinary main-hand item to exchange the complete hand and head stacks. No hold duration is required. The offhand must be empty; Binding Curse prevents survival swaps, and identical items with identical components do not swap repeatedly. Dragging items into the inventory head slot retains its vanilla capacity of one.
@@ -551,7 +557,7 @@ Real players and Carpet fake players use a player head's full skin while wearing
 | **Description** | Real and fake players use a worn player head's full skin; removing it or disabling the rule restores their original skin |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 - Uses the head's embedded skin first; name-only or UUID-only heads are resolved asynchronously through vanilla services. Keeps the original skin while waiting or on failure. Mob heads and player heads without a valid skin source do not change the skin.
@@ -570,12 +576,12 @@ Admin-given player heads via `/playerhead` that can be re-skinned repeatedly. Th
 |------|-----|
 | **Rule Name** | `universalHead` |
 | **Description** | Admin-given player heads that use the specified player's skin, falling back to Brokeyuan's skin or a blank head |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE`, `COMMAND` |
 
-- Command: `/playerhead <player> [count] [targets]`. `<player>` is the initial skin source; with no `[targets]` that player receives the heads (and must be online); `[count]` defaults to 1; `[targets]` accepts player selectors, and every matched player receives the given count. Admin only (permission level 4), including console/RCON.
+- Command: `/playerhead <player> [count] [targets]`. `<player>` is the initial skin source; with no `[targets]` that player receives the heads (and must be online); `[count]` defaults to 1; `[targets]` accepts player selectors, and every matched player receives the given count. Access is controlled by `universalHead`. Choose `4` for administrators only.
 - The fallback chain only changes the initial appearance: source skin -> `Brokeyuan` skin -> blank universal head. The receivers and count never change, and all three results carry the PRY marker so the anvil can re-skin them. If one receiver has no inventory space, that receiver gets nothing (no partial grant) while the others still receive theirs.
 - The anvil queries only when the name actually changes: input is debounced, concurrent requests for the same name are merged, and the cache has a size limit and expiry. While a query is pending the result slot is empty and normal click, shift-click, number keys and dropping are refused. On success, only the result item receives the vanilla `PROFILE`; the input item and the vanilla experience cost path are untouched.
 - Failed, timed-out or texture-less anvil lookups keep the input item and its previous valid skin, consume no experience, and report once. Results that arrive after a rename, input swap, menu close, disconnect, death, dimension change, rule disable or server stop are discarded; disabling the rule also restores any open anvil to the normal rename result and vanilla cost.
@@ -593,7 +599,7 @@ Stones in snow. Allows snowballs to deal knockback and damage to players.
 | **Description** | Stone hidden in snow. Allows snowballs to deal knockback and damage to players |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 ---
@@ -608,7 +614,7 @@ Automatically makes the player invisible when their head is located in tall gras
 | **Description** | Players become invisible when their head is in tall grass |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 ---
@@ -623,7 +629,7 @@ Allows placing end crystals on crying obsidian. In vanilla, end crystals can onl
 | **Description** | Allow end crystals, including invulnerable ones, on crying obsidian. Placement on obsidian and bedrock is unaffected. |
 | **Type** | `string` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true`, `invulnerable` |
+| **Suggested Options** | `true`, `false`, `invulnerable` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 Works on vanilla clients. Crying-obsidian crystals point their beam at `(0, 128, 0)`; invulnerable crystals retain their bottom slab, can be pushed by pistons and can be broken in creative. Ordinary placement checks and item consumption still apply.
@@ -638,9 +644,9 @@ Works on vanilla clients. Crying-obsidian crystals point their beam at `(0, 128,
 |----------|-------|
 | **Rule Name** | `textAnimation` |
 | **Description** | Use /text to play MiSide-style subtitles in front of selected players, typing in before dropping and fading out. Works on vanilla clients. |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `FEATURE`, `COMMAND` |
 
 Use `/text @a <message>` or `/text <player> <message>`; the target is required. The console and command blocks work too. Default text is white, with `&` color codes supported. Up to 12 eligible recipients get display-entity subtitles; remaining recipients get an actionbar typewriter. Limit: 128 characters per message and 8 concurrent broadcasts. See [command syntax and options](commands_en.md#text---miside-subtitles).
@@ -657,7 +663,7 @@ Right-clicking a wall sign, wall hanging sign, wall banner, item frame or painti
 | **Description** | Right-clicking a wall sign, wall hanging sign, wall banner, item frame or painting opens the container mounted directly behind it; sneaking keeps the vanilla interaction, so does having no container behind |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 Sneaking retains sign editing and frame rotation. Standing signs and banners are not handled; spectators cannot trigger it. Containers still follow vanilla blocked-opening checks. Installing ClickThrough Server (`clickthrough_server`) disables this rule’s handler to avoid duplicate interactions.
@@ -672,12 +678,12 @@ Sneaking retains sign editing and frame rotation. Standing signs and banners are
 |----------|-------|
 | **Rule Name** | `countdown` |
 | **Description** | Adds /timer: run a count-up or countdown with /timer, choosing display position (bar/center/actionbar/both) and effect tier (simple/normal/fancy), with pause, resume and live adjustments; legacy /countdown syntax stays as a compatibility entry. |
-| **Type** | `boolean` |
-| **Default Value** | `true` |
-| **Suggested Options** | `true`, `false` |
+| **Type** | `String` |
+| **Default Value** | `false` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `COMMAND` |
 
-Permission level 2, command blocks supported. When the rule is off the command stays visible and reports that it is disabled; an active timer is cleaned up immediately (no fake completion). Timing follows real elapsed time (low TPS does not stretch it); only one timer exists per server and it is cancelled on restart. The fancy tier prompts once at 60/30 seconds and ticks the last 10 seconds with rising pitch; all sounds can be silenced with silent or /timer sound off. Full syntax and behavior in the [command documentation](commands_en.md#timer---timer).
+Use `countdown` to set the access level for both commands. Disabling the feature hides both commands and clears the active timer immediately. Timing follows real elapsed time (low TPS does not stretch it); only one timer exists per server and it is cancelled on restart. The fancy tier prompts once at 60/30 seconds and ticks the last 10 seconds with rising pitch; all sounds can be silenced with silent or /timer sound off. Full syntax and behavior in the [command documentation](commands_en.md#timer---timer).
 
 ---
 
@@ -689,9 +695,9 @@ Unified `/fakegame` mini-game entry (`/fg` is an alias): 16 games in total, incl
 |----------|-------|
 | **Rule Name** | `fakeGames` |
 | **Description** | Enables `/fakegame`: panel, lobby/start, region boundary, leaderboard and 16 games. Pure server-side virtual judgement; no block changes, inventory loss or real death. |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `COMMAND` |
 
 With the rule off the whole tree is hidden and a running session ends safely. The panel lists games as consecutive buttons; the parameter page shows only settings valid for the current mode and localizes values in all three languages. Create, adjust and start permissions are configured separately (create is open to everyone by default; adjust/start belong to the host), each with an optional "admin online takeover" switch (off by default) that only applies while a real admin is online; fake players never count. Numeric settings keep preset choices and also accept custom values inside their bounds. Personal parameters are remembered per player, each session uses its own snapshot, parameters lock during the countdown, and the result panel can start a new session with the same setup and still-valid venue. The lobby and the real start share one validation set (players, effective members, region, dependencies, goal/targets/hills/hazard), and a failure at the end of the countdown returns to the lobby with the reason. Venues can be circular, rectangular, an elytra 3D volume or none for word games; admin presets support rectangles and a radius cap, and ordinary hosts cannot expand them. Boundary particles are participant-only with near/out warnings and a 100-tick grace; rendering and judgement share the same geometry. Shooting training/speed/accuracy use independent per-player target pools and a maximum time; only shared-target mode uses one pool. `/fakegame admin` controls the radius cap, boundary interval, permissions/takeover and the in-game temporary-rule switch (off by default); local abilities are applied only where adapted and restored on every exit path. Dedicated attacks and swap-hand input are taken over only in the matching session, mode and effective-participant range; ordinary games and players who already left keep vanilla PVP, while a claimed dedicated action is consumed even when rejected so real damage never leaks. Multiple violations in one tick settle as one batch, same-tick completions are draws, and equal-distance safe-spot claims are drawn at random while each spot stays unique. Results freeze at the end: finished results survive a later quit, while quitting early records an abandon with the current score and no win. Boards are grouped by the game and every comparable setting, keyed by UUID with a name snapshot, stored per world, recorded once, and cancelled sessions never count. See the [command docs](commands_en.md#fakegame---fake-games).
@@ -706,9 +712,9 @@ With the rule off the whole tree is hidden and a running session ends safely. Th
 |----------|-------|
 | **Rule Name** | `magicBrush` |
 | **Description** | Draw colored 3D strokes in mid-air with /magicbrush. Walk and look around freely while painting. |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `FEATURE`, `COMMAND` |
 
 Players can walk, jump and look around normally while painting. The swap-offhand key (F) is intercepted within sessions; while the pen is up, sneak+F picks the tuning knob and sneak+scroll/number keys adjust it (distance/width/smoothness — the hotbar slot is captured and restored); the hotbar remains vanilla while drawing. Material selection only reads the offhand/main-hand item appearance and never consumes, moves or modifies items; a fixed color always wins. The tip preview and the stroke cross-section share the same width (wall strokes align the cross-section to the surface normal): item models scale by width, and the fixed-color/empty-hand cube uses width as its edge length. The live head and tip interpolate over `smooth` (0–3 ticks, default 1); fixed segments enter the queue at the earliest on the smooth-th server tick after registration (actual creation still depends on the budget), and the live tail is retired only after the whole fixed range it covers is actually created. Exact same-frame rendering still depends on client packet/render timing. Teleport, death, riding and spectator mode automatically break strokes or end sessions. Consecutive collinear fixed segments of one stroke with identical material and width merge into display spans (item streaks never merge), while raw strokes are still keyed by (strokeId, segIndex); displays are created and recycled in batches by same-dimension player distance with 64/80 block hysteresis, the 4096 cap limits only the cache and eviction never deletes strokes. Full syntax and behavior in the [command documentation](commands_en.md#magicbrush---magic-brush).
@@ -725,9 +731,9 @@ Adds `/tpto` and `/tptoset`: admins maintain a server list; players click a serv
 |----------|-------|
 | **Rule Name** | `serverTransfer` |
 | **Description** | Adds /tpto and /tptoset: players click a server in the list to transfer themselves to another server. |
-| **Type** | `boolean` |
+| **Type** | `String` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `COMMAND` |
 
 While the rule is off both command trees are hidden. `/tpto` is available to all players; `/tptoset` is admin-only (permission level 4). One server record maps to one address and port (data version 3; legacy multi-line files are flattened and backed up on load). **The target server must set `accepts-transfers=true` in `server.properties`**, otherwise the connection is kicked with `transfers_disabled`. The server list lives in `config/carpet-pry-addition/tpto.json` (follows the server, not the world). Full syntax and behavior in the [command documentation](commands_en.md#tpto---server-transfer).
@@ -746,7 +752,7 @@ Adjust player size with `/scale set|reset|info`. Values must be finite and great
 | **Description** | Adjust player size with /scale within playerScaleMin and playerScaleMax. FOV compensation requires client installation. |
 | **Type** | `string` |
 | **Default Value** | `"false"` |
-| **Suggested Options** | `false`, `true`, `self`, `everyone` |
+| **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4`, `self`, `everyone` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE`, `COMMAND` |
 
 #### Mode Description
@@ -800,7 +806,7 @@ Player physics scale with size in one of four modes. Requires the playerScale ru
 | **Description** | Scale movement, jumping, reach and gravity with player size, with optional minimum values for small players. |
 | **Type** | `string` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true`, `safety`, `strict` |
+| **Suggested Options** | `true`, `false`, `safety`, `strict` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 | Mode | Behavior |
@@ -838,7 +844,7 @@ Living entities spawned directly by a player using an item inherit the player's 
 | **Description** | Living entities spawned by a player using an item inherit that player’s size at spawn. Dispensers, spawners and non-living entities are unaffected. |
 | **Type** | `boolean` |
 | **Default Value** | `false` |
-| **Suggested Options** | `false`, `true` |
+| **Suggested Options** | `true`, `false` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `FEATURE` |
 
 Size is captured at spawn and does not track later player changes. Existing modifiers, including baby size, still apply. A player at size 1.0 leaves custom entity sizes untouched.
@@ -856,9 +862,9 @@ Records the actions of the creator or invited players (movement, rotation, pose,
 | Property | Value |
 |---|---|
 | Rule | `playerReplay` |
-| Type | boolean |
+| Type | `String` |
 | Default | false |
-| Options | false / true |
+| Options | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | Categories | PRIMARYUAN, COMMAND |
 
 - Record: `/playereplay record [name]` opens the preparation page (self by default); `record begin` starts, `record pause/resume` controls, `record stop` saves, `record discard` discards.
@@ -876,9 +882,9 @@ Hands one participant's recorded inputs (7 movement inputs, rotation, attack/dig
 | Property | Value |
 |---|---|
 | Rule | `fakePlayerScript` |
-| Type | boolean |
+| Type | `String` |
 | Default | false |
-| Options | false / true |
+| Options | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | Categories | PRIMARYUAN, BOT, COMMAND |
 
 - Record through the same preparation/recording/save flow as `/playereplay`; `/playerscript record [name]` is an alias for the shared entry.

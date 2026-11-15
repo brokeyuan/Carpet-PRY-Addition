@@ -30,7 +30,7 @@ public final class PatNodCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(Commands.literal("patnod")
                     // 主规则 = false 时整棵命令树不可见
-                    .requires(source -> !"false".equals(CarpetPrimaryuanSettings.patPatPlayers))
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.patPatPlayers))
                     .executes(PatNodCommand::toggle)
                     .then(Commands.literal("on").executes(ctx -> set(ctx, true)))
                     .then(Commands.literal("off").executes(ctx -> set(ctx, false))));

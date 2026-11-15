@@ -36,7 +36,7 @@ public abstract class ServerPlayerMixin {
     // EntitiesRidingPlayersHandler.onGameModeChange。
     @Inject(method = "setGameMode", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;send(Lnet/minecraft/network/protocol/Packet;)V", shift = At.Shift.AFTER), require = 0)
     private void ridingPlayers$onGameModeChange(GameType gameType, CallbackInfoReturnable<Boolean> cir) {
-        if (CarpetPrimaryuanSettings.ridingPlayers || CarpetPrimaryuanSettings.pickupPlayers) {
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
             EntitiesRidingPlayersHandler.onGameModeChange((Player) (Object) this, gameType);
         }
     }
@@ -58,7 +58,7 @@ public abstract class ServerPlayerMixin {
                                                                       CallbackInfoReturnable<ServerPlayer> cir,
                                                                       @Share("pryCrossDimRiders") LocalRef<List<Entity>> riders) {
         riders.set(List.of());
-        if (!CarpetPrimaryuanSettings.ridingPlayers && !CarpetPrimaryuanSettings.pickupPlayers) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
             return;
         }
         ServerPlayer self = (ServerPlayer) (Object) this;
@@ -124,7 +124,7 @@ public abstract class ServerPlayerMixin {
     //$$                                                                    CallbackInfoReturnable<Entity> cir,
     //$$                                                                    @Share("pryCrossDimRiders") LocalRef<List<Entity>> riders) {
     //$$     riders.set(List.of());
-    //$$     if (!CarpetPrimaryuanSettings.ridingPlayers && !CarpetPrimaryuanSettings.pickupPlayers) {
+    //$$     if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.ridingPlayers) && !CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.pickupPlayers)) {
     //$$         return;
     //$$     }
     //$$     ServerPlayer self = (ServerPlayer) (Object) this;

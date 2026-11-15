@@ -3,6 +3,8 @@ package me.primaryuan.carpet.command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.brain.BrainManager;
 import me.primaryuan.carpet.replay.common.ReplayData;
@@ -28,6 +30,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static net.minecraft.commands.Commands.argument;
@@ -63,34 +66,110 @@ public final class PlayerScriptCommand
 
     private PlayerScriptCommand() {}
 
+    private static String argumentOrNull(CommandContext<CommandSourceStack> ctx, String name)
+    {
+        try
+        {
+            return StringArgumentType.getString(ctx, name);
+        }
+        catch (IllegalArgumentException e)
+        {
+            return null;
+        }
+    }
+
+    private static CompletableFuture<Suggestions> suggestParticipants(CommandContext<CommandSourceStack> ctx,
+                                                                      SuggestionsBuilder builder)
+    {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        String recordingId = argumentOrNull(ctx, "录像ID");
+        if (player == null || recordingId == null)
+        {
+            return builder.buildFuture();
+        }
+        ReplayData data = ReplayStorage.load(ctx.getSource().getServer(),
+                PlayerReplayCommand.recordingId(ctx));
+        if (data == null || !ReplayPermissions.canView(data.metadata.access, data.metadata.ownerUuid,
+                player.getStringUUID(), ReplayPermissions.isAdmin(player)))
+        {
+            return builder.buildFuture();
+        }
+        Map<String, Integer> nameCounts = new java.util.HashMap<>();
+        for (ReplayParticipant participant : data.participants) {
+            if (participant.hasContent()) {
+                nameCounts.merge(participant.name, 1, Integer::sum);
+            }
+        }
+        String prefix = builder.getRemainingLowerCase();
+        for (ReplayParticipant participant : data.participants) {
+            if (!participant.hasContent()) {
+                continue;
+            }
+            if (participant.uuid.regionMatches(true, 0, prefix, 0, prefix.length())
+                    || participant.name.regionMatches(true, 0, prefix, 0, prefix.length())) {
+                builder.suggest(nameCounts.get(participant.name) == 1 ? participant.name : participant.uuid);
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestFakePlayers(CommandContext<CommandSourceStack> ctx,
+                                                                     SuggestionsBuilder builder)
+    {
+        List<String> names = ctx.getSource().getServer().getPlayerList().getPlayers().stream()
+                .filter(player -> player instanceof carpet.patches.EntityPlayerMPFake)
+                .map(CommandSupport::profileName)
+                .toList();
+        CommandSupport.suggestMatching(builder, names);
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestScriptBots(CommandContext<CommandSourceStack> ctx,
+                                                                    SuggestionsBuilder builder)
+    {
+        List<String> names = ScriptScheduler.listActive().stream()
+                .map(CarpetScriptSession::fakeName)
+                .toList();
+        CommandSupport.suggestMatching(builder, names);
+        return builder.buildFuture();
+    }
+
     public static void register()
     {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
         {
             var setup = literal("setup")
                     .then(argument("录像ID", StringArgumentType.string())
-                            .executes(ctx -> setupPanel(ctx, StringArgumentType.getString(ctx, "录像ID")))
+                            .suggests(PlayerReplayCommand::suggestRecordingIds)
+                            .executes(ctx -> setupPanel(ctx, PlayerReplayCommand.recordingId(ctx)))
                             .then(literal("participant")
                                     .then(argument("参与者UUID", StringArgumentType.string())
+                                            .suggests(PlayerScriptCommand::suggestParticipants)
                                             .executes(ctx -> setupParticipant(ctx,
-                                                    StringArgumentType.getString(ctx, "录像ID"),
-                                                    StringArgumentType.getString(ctx, "参与者UUID")))))
+                                                    PlayerReplayCommand.recordingId(ctx),
+                                                    PlayerReplayCommand.participantUuid(ctx)))))
                             .then(literal("bot")
                                     .then(argument("假人名", StringArgumentType.string())
+                                            .suggests(PlayerScriptCommand::suggestFakePlayers)
                                             .executes(PlayerScriptCommand::setupBot)))
                             .then(literal("count")
                                     .then(argument("次数", IntegerArgumentType.integer(1))
+                                            .suggests((ctx, builder) -> {
+                                                CommandSupport.suggestMatching(builder,
+                                                        List.of("1", "2", "3", "5", "10"));
+                                                return builder.buildFuture();
+                                            })
                                             .executes(PlayerScriptCommand::setupCount)))
                             .then(literal("inf").executes(PlayerScriptCommand::setupInf))
                             .then(literal("mode")
                                     .then(literal("reset").executes(ctx -> setupMode(ctx, true)))
                                     .then(literal("continue").executes(ctx -> setupMode(ctx, false)))));
             dispatcher.register(literal("playerscript")
-                    .requires(source -> CarpetPrimaryuanSettings.fakePlayerScript
-                            && PlayerReplayCommand.hasLevel2(source))
+                    .requires(PlayerScriptCommand::canUse)
                     .executes(PlayerScriptCommand::mainPanel)
                     .then(literal("panel").executes(PlayerScriptCommand::mainPanel))
                     .then(literal("record")
+                            .requires(PlayerReplayCommand::canUse)
                             .executes(ctx -> record(ctx, null))
                             .then(argument("名称", StringArgumentType.string())
                                     .executes(ctx -> record(ctx, StringArgumentType.getString(ctx, "名称"))))
@@ -98,6 +177,7 @@ public final class PlayerScriptCommand
                     .then(setup)
                     .then(literal("run")
                             .then(argument("录像ID", StringArgumentType.string())
+                                    .suggests(PlayerReplayCommand::suggestRecordingIds)
                                     .executes(ctx -> runById(ctx, false))
                                     //#if MC >= 12103
                                     // 现代版本输入完整，无需 force
@@ -106,8 +186,10 @@ public final class PlayerScriptCommand
                                     //#endif
                             )
                             .then(argument("名称", StringArgumentType.string())
+                                    .suggests(PlayerReplayCommand::suggestRecordingNames)
                                     .then(literal("as")
                                             .then(argument("假人", StringArgumentType.string())
+                                                    .suggests(PlayerScriptCommand::suggestFakePlayers)
                                                     .executes(ctx -> runExternal(ctx,
                                                             StringArgumentType.getString(ctx, "名称"),
                                                             StringArgumentType.getString(ctx, "假人"), false))
@@ -122,15 +204,19 @@ public final class PlayerScriptCommand
                                             ))))
                     .then(literal("pause")
                             .then(argument("假人", StringArgumentType.string())
+                                    .suggests(PlayerScriptCommand::suggestScriptBots)
                                     .executes(ctx -> pauseResume(ctx, true))))
                     .then(literal("resume")
                             .then(argument("假人", StringArgumentType.string())
+                                    .suggests(PlayerScriptCommand::suggestScriptBots)
                                     .executes(ctx -> pauseResume(ctx, false))))
                     .then(literal("stop")
                             .then(argument("假人", StringArgumentType.string())
+                                    .suggests(PlayerScriptCommand::suggestScriptBots)
                                     .executes(PlayerScriptCommand::stopScript)))
                     .then(literal("status")
                             .then(argument("假人", StringArgumentType.string())
+                                    .suggests(PlayerScriptCommand::suggestScriptBots)
                                     .executes(PlayerScriptCommand::status)))
                     .then(literal("scripts").executes(PlayerScriptCommand::scriptsPanel))
                     .then(literal("list").executes(PlayerScriptCommand::list)));
@@ -183,6 +269,10 @@ public final class PlayerScriptCommand
 
     // ==================== 主面板 ====================
 
+    static boolean canUse(CommandSourceStack source) {
+        return CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerScript);
+    }
+
     private static int mainPanel(CommandContext<CommandSourceStack> ctx)
     {
         ServerPlayer player = player(ctx);
@@ -191,6 +281,7 @@ public final class PlayerScriptCommand
             return 0;
         }
         sendMainPanel(player);
+        player.sendSystemMessage(PryCommand.backButton());
         return 1;
     }
 
@@ -198,14 +289,18 @@ public final class PlayerScriptCommand
     {
         RecordingTask task = ReplayRecorder.taskForOwner(player.getStringUUID());
         player.sendSystemMessage(ReplayUi.text("假人脚本", ChatFormatting.BOLD));
+        player.sendSystemMessage(ReplayUi.button("运行中的脚本(" + ScriptScheduler.activeCount() + ")",
+                "/playerscript scripts", null, ChatFormatting.AQUA));
+        if (!PlayerReplayCommand.canUse(player.createCommandSourceStack()))
+        {
+            return;
+        }
         if (task == null)
         {
             player.sendSystemMessage(ReplayUi.line(
                     ReplayUi.button("开始录制", "/playereplay record", "先进入准备页选择录制对象",
                             ChatFormatting.GREEN), " ",
-                    ReplayUi.button("录像列表", "/playereplay list", null, ChatFormatting.AQUA), " ",
-                    ReplayUi.button("运行中的脚本(" + ScriptScheduler.activeCount() + ")",
-                            "/playerscript scripts", null, ChatFormatting.AQUA)));
+                    ReplayUi.button("录像列表", "/playereplay list", null, ChatFormatting.AQUA)));
         }
         else if (task.preparing())
         {
@@ -467,7 +562,7 @@ public final class PlayerScriptCommand
             ctx.getSource().sendFailure(Component.literal("假人名限 3~16 位字母数字下划线"));
             return 0;
         }
-        String id = StringArgumentType.getString(ctx, "录像ID");
+        String id = PlayerReplayCommand.recordingId(ctx);
         Setup s = setup(player, id);
         s.bot = bot;
         s.botSetByUser = true;
@@ -481,7 +576,7 @@ public final class PlayerScriptCommand
         {
             return 0;
         }
-        String id = StringArgumentType.getString(ctx, "录像ID");
+        String id = PlayerReplayCommand.recordingId(ctx);
         Setup s = setup(player, id);
         s.count = IntegerArgumentType.getInteger(ctx, "次数");
         s.infinite = false;
@@ -495,7 +590,7 @@ public final class PlayerScriptCommand
         {
             return 0;
         }
-        String id = StringArgumentType.getString(ctx, "录像ID");
+        String id = PlayerReplayCommand.recordingId(ctx);
         Setup s = setup(player, id);
         s.infinite = true;
         return renderSetup(player, ctx.getSource().getServer(), id) ? 1 : 0;
@@ -508,7 +603,7 @@ public final class PlayerScriptCommand
         {
             return 0;
         }
-        String id = StringArgumentType.getString(ctx, "录像ID");
+        String id = PlayerReplayCommand.recordingId(ctx);
         Setup s = setup(player, id);
         s.roundReset = roundReset;
         return renderSetup(player, ctx.getSource().getServer(), id) ? 1 : 0;
@@ -545,7 +640,7 @@ public final class PlayerScriptCommand
             ctx.getSource().sendFailure(Component.literal("服务器玩家数量已达上限，无法召唤假人"));
             return 0;
         }
-        String id = StringArgumentType.getString(ctx, "录像ID");
+        String id = PlayerReplayCommand.recordingId(ctx);
         ReplayData source = loadAccessible(ctx, player, id);
         if (source == null)
         {

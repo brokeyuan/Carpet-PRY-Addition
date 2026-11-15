@@ -3,6 +3,8 @@ package me.primaryuan.carpet.command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.replay.common.ReplayAccess;
 import me.primaryuan.carpet.replay.common.ReplayData;
@@ -29,8 +31,11 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -57,7 +62,7 @@ public final class PlayerReplayCommand
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
         {
             var root = literal("playereplay")
-                    .requires(source -> anyReplayRuleEnabled())
+                    .requires(PlayerReplayCommand::canUse)
                     .executes(PlayerReplayCommand::mainPanel);
 
             root.then(literal("panel").executes(PlayerReplayCommand::mainPanel));
@@ -70,9 +75,11 @@ public final class PlayerReplayCommand
             record.then(literal("objects").executes(PlayerReplayCommand::objectsPanel));
             record.then(literal("invite")
                     .then(argument("玩家", StringArgumentType.string())
+                            .suggests(CommandSupport::suggestOnlinePlayers)
                             .executes(PlayerReplayCommand::invitePlayer)));
             record.then(literal("uninvite")
                     .then(argument("玩家UUID", StringArgumentType.string())
+                            .suggests(PlayerReplayCommand::suggestTaskParticipants)
                             .executes(PlayerReplayCommand::uninvitePlayer)));
             record.then(literal("self")
                     .then(literal("on").executes(ctx -> toggleSelf(ctx, true)))
@@ -80,28 +87,37 @@ public final class PlayerReplayCommand
             record.then(literal("settings").executes(PlayerReplayCommand::settingsPanel));
             record.then(literal("duration")
                     .then(argument("秒", IntegerArgumentType.integer(ReplayLimits.MIN_DURATION_TICKS / 20, ReplayLimits.MAX_DURATION_TICKS / 20))
+                            .suggests((ctx, builder) -> {
+                                CommandSupport.suggestMatching(builder, List.of("30", "60", "120", "300", "600"));
+                                return builder.buildFuture();
+                            })
                             .executes(PlayerReplayCommand::setDuration)));
             record.then(literal("access")
                     .then(literal("public").executes(ctx -> setTaskAccess(ctx, ReplayAccess.PUBLIC)))
                     .then(literal("private").executes(ctx -> setTaskAccess(ctx, ReplayAccess.PRIVATE))));
             record.then(literal("pause").executes(PlayerReplayCommand::recordPause)
                     .then(argument("任务ID", StringArgumentType.string())
-                            .executes(ctx -> recordPauseById(ctx, StringArgumentType.getString(ctx, "任务ID")))));
+                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                            .executes(ctx -> recordPauseById(ctx, taskIdString(ctx)))));
             record.then(literal("resume").executes(PlayerReplayCommand::recordResume)
                     .then(argument("任务ID", StringArgumentType.string())
-                            .executes(ctx -> recordResumeById(ctx, StringArgumentType.getString(ctx, "任务ID")))));
+                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                            .executes(ctx -> recordResumeById(ctx, taskIdString(ctx)))));
             record.then(literal("stop").executes(PlayerReplayCommand::stopRecording)
                     .then(argument("任务ID", StringArgumentType.string())
-                            .executes(ctx -> stopRecordingById(ctx, StringArgumentType.getString(ctx, "任务ID")))));
+                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                            .executes(ctx -> stopRecordingById(ctx, taskIdString(ctx)))));
             record.then(literal("retry").executes(PlayerReplayCommand::retryRecording)
                     .then(argument("任务ID", StringArgumentType.string())
-                            .executes(ctx -> retryRecordingById(ctx, StringArgumentType.getString(ctx, "任务ID")))));
+                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                            .executes(ctx -> retryRecordingById(ctx, taskIdString(ctx)))));
             record.then(literal("leave").executes(PlayerReplayCommand::leaveRecording));
             record.then(literal("discard").executes(ctx -> discardRecording(ctx, false, null))
                     .then(literal("confirm")
                             .then(argument("任务ID", StringArgumentType.string())
+                                    .suggests(PlayerReplayCommand::suggestTaskIds)
                                     .executes(ctx -> discardRecording(ctx, true,
-                                            StringArgumentType.getString(ctx, "任务ID"))))));
+                                            taskIdString(ctx))))));
             root.then(record);
             // 兼容旧入口：on/stop/discard 仍可用，内部走同一任务与保存逻辑
             root.then(literal("on")
@@ -113,61 +129,71 @@ public final class PlayerReplayCommand
                     .executes(ctx -> discardRecording(ctx, false, null))
                     .then(literal("confirm")
                             .then(argument("任务ID", StringArgumentType.string())
+                                    .suggests(PlayerReplayCommand::suggestTaskIds)
                                     .executes(ctx -> discardRecording(ctx, true,
-                                            StringArgumentType.getString(ctx, "任务ID"))))));
+                                            taskIdString(ctx))))));
 
             // ===== 邀请响应 =====
             var invite = literal("invite")
                     .then(literal("accept")
                             .then(argument("任务ID", StringArgumentType.string())
+                                    .suggests(PlayerReplayCommand::suggestTaskIds)
                                     .then(argument("令牌", StringArgumentType.string())
                                             .executes(ctx -> acceptInvite(ctx, true)))))
                     .then(literal("deny")
                             .then(argument("任务ID", StringArgumentType.string())
+                                    .suggests(PlayerReplayCommand::suggestTaskIds)
                                     .then(argument("令牌", StringArgumentType.string())
                                             .executes(ctx -> acceptInvite(ctx, false)))));
             root.then(invite);
 
             // ===== 幻影播放 =====
             var start = literal("start")
-                    .requires(source -> phantomEnabled())
+                    .requires(PlayerReplayCommand::canPlayPhantom)
                     .executes(ctx -> startPlayback(ctx, null, false, false))
                     .then(argument("名称", StringArgumentType.string())
+                            .suggests(PlayerReplayCommand::suggestRecordingNames)
                             .executes(ctx -> startPlayback(ctx, StringArgumentType.getString(ctx, "名称"), false, false))
                             .then(literal("here")
                                     .executes(ctx -> startPlayback(ctx, StringArgumentType.getString(ctx, "名称"), true, false))));
             root.then(start);
             root.then(literal("startid")
-                    .requires(source -> phantomEnabled())
+                    .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("录像ID", StringArgumentType.string())
+                    .suggests(PlayerReplayCommand::suggestRecordingIds)
                             .executes(ctx -> startPlaybackById(ctx, false, false))
                             .then(literal("here")
                                     .executes(ctx -> startPlaybackById(ctx, true, false)))));
             root.then(literal("loop")
-                    .requires(source -> phantomEnabled())
+                    .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("名称", StringArgumentType.string())
+                            .suggests(PlayerReplayCommand::suggestRecordingNames)
                             .executes(ctx -> startPlayback(ctx, StringArgumentType.getString(ctx, "名称"), false, true))));
             root.then(literal("loopid")
-                    .requires(source -> phantomEnabled())
+                    .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("录像ID", StringArgumentType.string())
+                    .suggests(PlayerReplayCommand::suggestRecordingIds)
                             .executes(ctx -> startPlaybackById(ctx, false, true))));
             root.then(literal("pause")
-                    .requires(source -> phantomEnabled())
+                    .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("回放ID", IntegerArgumentType.integer())
+                            .suggests(PlayerReplayCommand::suggestPlaybackIds)
                             .executes(ctx -> pauseResume(ctx, IntegerArgumentType.getInteger(ctx, "回放ID"), true))));
             root.then(literal("resume")
-                    .requires(source -> phantomEnabled())
+                    .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("回放ID", IntegerArgumentType.integer())
+                            .suggests(PlayerReplayCommand::suggestPlaybackIds)
                             .executes(ctx -> pauseResume(ctx, IntegerArgumentType.getInteger(ctx, "回放ID"), false))));
             root.then(literal("end")
-                    .requires(source -> phantomEnabled())
+                    .requires(PlayerReplayCommand::canPlayPhantom)
                     .then(argument("回放ID", IntegerArgumentType.integer())
+                            .suggests(PlayerReplayCommand::suggestPlaybackIds)
                             .executes(PlayerReplayCommand::endPlayback)));
             root.then(literal("playings")
-                    .requires(source -> phantomEnabled())
+                    .requires(PlayerReplayCommand::canPlayPhantom)
                     .executes(PlayerReplayCommand::playingsPanel));
             root.then(literal("endall")
-                    .requires(source -> phantomEnabled())
+                    .requires(PlayerReplayCommand::canPlayPhantom)
                     .executes(PlayerReplayCommand::endAll));
 
             // ===== 列表/详情/管理 =====
@@ -184,83 +210,96 @@ public final class PlayerReplayCommand
             root.then(favlist);
 
             var infoId = argument("录像ID", StringArgumentType.string())
-                    .executes(ctx -> infoPanel(ctx, StringArgumentType.getString(ctx, "录像ID"), "all", 1));
+                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .executes(ctx -> infoPanel(ctx, recordingId(ctx), "all", 1));
             infoId.then(argument("来源", StringArgumentType.string())
-                    .executes(ctx -> infoPanel(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                    .suggests(PlayerReplayCommand::suggestSources)
+                    .executes(ctx -> infoPanel(ctx, recordingId(ctx),
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))
-                            .executes(ctx -> infoPanel(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                            .executes(ctx -> infoPanel(ctx, recordingId(ctx),
                                     StringArgumentType.getString(ctx, "来源"),
                                     IntegerArgumentType.getInteger(ctx, "页")))));
             root.then(literal("info").then(infoId));
 
             var renameId = argument("录像ID", StringArgumentType.string())
+                    .suggests(PlayerReplayCommand::suggestRecordingIds)
                     .then(argument("新名称", StringArgumentType.string())
-                            .executes(ctx -> renameReplay(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                            .executes(ctx -> renameReplay(ctx, recordingId(ctx),
                                     StringArgumentType.getString(ctx, "新名称"), "all", 1)));
             renameId.then(argument("来源", StringArgumentType.string())
+                    .suggests(PlayerReplayCommand::suggestSources)
                     .then(argument("页", IntegerArgumentType.integer(1))
                             .then(argument("新名称", StringArgumentType.string())
-                                    .executes(ctx -> renameReplay(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                                    .executes(ctx -> renameReplay(ctx, recordingId(ctx),
                                             StringArgumentType.getString(ctx, "新名称"),
                                             StringArgumentType.getString(ctx, "来源"),
                                             IntegerArgumentType.getInteger(ctx, "页"))))));
             root.then(literal("rename").then(renameId));
 
             var accessId = argument("录像ID", StringArgumentType.string())
-                    .then(literal("public").executes(ctx -> accessReplay(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .then(literal("public").executes(ctx -> accessReplay(ctx, recordingId(ctx),
                             ReplayAccess.PUBLIC, "all", 1)))
-                    .then(literal("private").executes(ctx -> accessReplay(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                    .then(literal("private").executes(ctx -> accessReplay(ctx, recordingId(ctx),
                             ReplayAccess.PRIVATE, "all", 1)))
                     .then(argument("来源", StringArgumentType.string())
+                    .suggests(PlayerReplayCommand::suggestSources)
                             .then(argument("页", IntegerArgumentType.integer(1))
                                     .then(literal("public").executes(ctx -> accessReplay(ctx,
-                                            StringArgumentType.getString(ctx, "录像ID"), ReplayAccess.PUBLIC,
+                                            recordingId(ctx), ReplayAccess.PUBLIC,
                                             StringArgumentType.getString(ctx, "来源"),
                                             IntegerArgumentType.getInteger(ctx, "页"))))
                                     .then(literal("private").executes(ctx -> accessReplay(ctx,
-                                            StringArgumentType.getString(ctx, "录像ID"), ReplayAccess.PRIVATE,
+                                            recordingId(ctx), ReplayAccess.PRIVATE,
                                             StringArgumentType.getString(ctx, "来源"),
                                             IntegerArgumentType.getInteger(ctx, "页"))))));
             root.then(literal("access").then(accessId));
 
             var favId = argument("录像ID", StringArgumentType.string())
-                    .executes(ctx -> favorite(ctx, StringArgumentType.getString(ctx, "录像ID"), true, "all", 1));
+                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .executes(ctx -> favorite(ctx, recordingId(ctx), true, "all", 1));
             favId.then(argument("来源", StringArgumentType.string())
-                    .executes(ctx -> favorite(ctx, StringArgumentType.getString(ctx, "录像ID"), true,
+                    .suggests(PlayerReplayCommand::suggestSources)
+                    .executes(ctx -> favorite(ctx, recordingId(ctx), true,
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))
-                            .executes(ctx -> favorite(ctx, StringArgumentType.getString(ctx, "录像ID"), true,
+                            .executes(ctx -> favorite(ctx, recordingId(ctx), true,
                                     StringArgumentType.getString(ctx, "来源"),
                                     IntegerArgumentType.getInteger(ctx, "页")))));
             root.then(literal("fav").then(favId));
             var unfavId = argument("录像ID", StringArgumentType.string())
-                    .executes(ctx -> favorite(ctx, StringArgumentType.getString(ctx, "录像ID"), false, "all", 1));
+                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .executes(ctx -> favorite(ctx, recordingId(ctx), false, "all", 1));
             unfavId.then(argument("来源", StringArgumentType.string())
-                    .executes(ctx -> favorite(ctx, StringArgumentType.getString(ctx, "录像ID"), false,
+                    .suggests(PlayerReplayCommand::suggestSources)
+                    .executes(ctx -> favorite(ctx, recordingId(ctx), false,
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))
-                            .executes(ctx -> favorite(ctx, StringArgumentType.getString(ctx, "录像ID"), false,
+                            .executes(ctx -> favorite(ctx, recordingId(ctx), false,
                                     StringArgumentType.getString(ctx, "来源"),
                                     IntegerArgumentType.getInteger(ctx, "页")))));
             root.then(literal("unfav").then(unfavId));
 
             var deleteId = argument("录像ID", StringArgumentType.string())
-                    .executes(ctx -> deleteConfirm(ctx, StringArgumentType.getString(ctx, "录像ID"), "all", 1));
+                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .executes(ctx -> deleteConfirm(ctx, recordingId(ctx), "all", 1));
             deleteId.then(argument("来源", StringArgumentType.string())
-                    .executes(ctx -> deleteConfirm(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                    .suggests(PlayerReplayCommand::suggestSources)
+                    .executes(ctx -> deleteConfirm(ctx, recordingId(ctx),
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))
-                            .executes(ctx -> deleteConfirm(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                            .executes(ctx -> deleteConfirm(ctx, recordingId(ctx),
                                     StringArgumentType.getString(ctx, "来源"),
                                     IntegerArgumentType.getInteger(ctx, "页")))));
             var delConfirm = literal("confirm").executes(ctx -> deleteExec(ctx,
-                    StringArgumentType.getString(ctx, "录像ID"), "all", 1));
+                    recordingId(ctx), "all", 1));
             delConfirm.then(argument("来源", StringArgumentType.string())
-                    .executes(ctx -> deleteExec(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                    .suggests(PlayerReplayCommand::suggestSources)
+                    .executes(ctx -> deleteExec(ctx, recordingId(ctx),
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))
-                            .executes(ctx -> deleteExec(ctx, StringArgumentType.getString(ctx, "录像ID"),
+                            .executes(ctx -> deleteExec(ctx, recordingId(ctx),
                                     StringArgumentType.getString(ctx, "来源"),
                                     IntegerArgumentType.getInteger(ctx, "页")))));
             deleteId.then(delConfirm);
@@ -274,21 +313,22 @@ public final class PlayerReplayCommand
 
     public static boolean anyReplayRuleEnabled()
     {
-        return CarpetPrimaryuanSettings.playerReplay || CarpetPrimaryuanSettings.fakePlayerScript;
+        return CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay) || CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerScript);
     }
 
     public static boolean phantomEnabled()
     {
-        return CarpetPrimaryuanSettings.playerReplay;
+        return CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay);
     }
 
-    public static boolean hasLevel2(CommandSourceStack source)
+    static boolean canUse(CommandSourceStack source)
     {
-        //#if MC <= 12110
-        //$$ return source.hasPermission(2);
-        //#else
-        return net.minecraft.commands.Commands.LEVEL_GAMEMASTERS.check(source.permissions());
-        //#endif
+        return canPlayPhantom(source) || PlayerScriptCommand.canUse(source);
+    }
+
+    private static boolean canPlayPhantom(CommandSourceStack source)
+    {
+        return CommandSupport.allowed(source, CarpetPrimaryuanSettings.playerReplay);
     }
 
     private static ServerPlayer player(CommandContext<CommandSourceStack> ctx)
@@ -357,6 +397,7 @@ public final class PlayerReplayCommand
             return 0;
         }
         sendMainPanel(player, false);
+        player.sendSystemMessage(PryCommand.backButton());
         return 1;
     }
 
@@ -539,7 +580,7 @@ public final class PlayerReplayCommand
         }
         sendMainPanel(player, true);
         String limitation = ReplayRecorder.captureLimitation();
-        if (limitation != null && CarpetPrimaryuanSettings.fakePlayerScript)
+        if (limitation != null && CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerScript))
         {
             player.sendSystemMessage(ReplayUi.text(limitation, ChatFormatting.YELLOW));
         }
@@ -685,7 +726,7 @@ public final class PlayerReplayCommand
             ctx.getSource().sendFailure(Component.literal("没有进行中的录制任务"));
             return 0;
         }
-        UUID target = parseUuid(StringArgumentType.getString(ctx, "玩家UUID"));
+        UUID target = parseUuid(taskParticipantUuid(ctx));
         if (target == null || !ReplayRecorder.cancelInvite(task, target.toString()))
         {
             ctx.getSource().sendFailure(Component.literal("没有可取消的邀请"));
@@ -719,7 +760,7 @@ public final class PlayerReplayCommand
         {
             return 0;
         }
-        UUID taskId = parseUuid(StringArgumentType.getString(ctx, "任务ID"));
+        UUID taskId = parseUuid(taskIdString(ctx));
         UUID token = parseUuid(StringArgumentType.getString(ctx, "令牌"));
         if (taskId == null || token == null)
         {
@@ -1026,22 +1067,7 @@ public final class PlayerReplayCommand
             ctx.getSource().sendFailure(Component.literal("没有可访问的录像"));
             return 0;
         }
-        ReplayStorage.ReplayEntry chosen = null;
-        if (name == null)
-        {
-            chosen = entries.get(0);
-        }
-        else
-        {
-            for (ReplayStorage.ReplayEntry e : entries)
-            {
-                if (e.name().equals(name))
-                {
-                    chosen = e;
-                    break;
-                }
-            }
-        }
+        ReplayStorage.ReplayEntry chosen = name == null ? entries.get(0) : resolveEntry(entries, name);
         if (chosen == null)
         {
             ctx.getSource().sendFailure(Component.literal("录像不存在或无权访问: " + name));
@@ -1057,7 +1083,7 @@ public final class PlayerReplayCommand
         {
             return 0;
         }
-        return doStart(ctx, player, StringArgumentType.getString(ctx, "录像ID"), here, loop);
+        return doStart(ctx, player, recordingId(ctx), here, loop);
     }
 
     private static int doStart(CommandContext<CommandSourceStack> ctx, ServerPlayer player,
@@ -1235,7 +1261,333 @@ public final class PlayerReplayCommand
         return 1;
     }
 
-    private static List<ReplayStorage.ReplayEntry> accessibleEntries(MinecraftServer server, ServerPlayer player, String from)
+    private static String argumentOrNull(CommandContext<CommandSourceStack> ctx, String name)
+    {
+        try
+        {
+            return StringArgumentType.getString(ctx, name);
+        }
+        catch (IllegalArgumentException e)
+        {
+            return null;
+        }
+    }
+
+    private static boolean matchesPrefix(String value, String prefix)
+    {
+        return value != null && value.regionMatches(true, 0, prefix, 0, prefix.length());
+    }
+
+    private static List<String> recordingCandidates(List<ReplayStorage.ReplayEntry> entries, String prefix)
+    {
+        Map<String, Integer> nameCounts = new HashMap<>();
+        for (ReplayStorage.ReplayEntry entry : entries)
+        {
+            nameCounts.merge(entry.name(), 1, Integer::sum);
+        }
+        List<String> out = new ArrayList<>();
+        for (ReplayStorage.ReplayEntry entry : entries)
+        {
+            if (matchesPrefix(entry.recordingId(), prefix) || matchesPrefix(entry.name(), prefix)
+                    || matchesPrefix(entry.ownerName(), prefix))
+            {
+                out.add(nameCounts.get(entry.name()) == 1 ? entry.name() : entry.recordingId());
+            }
+        }
+        return out;
+    }
+
+    static CompletableFuture<Suggestions> suggestRecordingIds(CommandContext<CommandSourceStack> ctx,
+                                                              SuggestionsBuilder builder)
+    {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null)
+        {
+            return builder.buildFuture();
+        }
+        List<ReplayStorage.ReplayEntry> entries = accessibleEntries(ctx.getSource().getServer(), player, "all");
+        if (entries != null)
+        {
+            List<String> candidates = recordingCandidates(entries, builder.getRemainingLowerCase());
+            for (String candidate : candidates)
+            {
+                builder.suggest(candidate);
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    static CompletableFuture<Suggestions> suggestRecordingNames(CommandContext<CommandSourceStack> ctx,
+                                                                SuggestionsBuilder builder)
+    {
+        return suggestRecordingIds(ctx, builder);
+    }
+
+    static CompletableFuture<Suggestions> suggestTaskIds(CommandContext<CommandSourceStack> ctx,
+                                                         SuggestionsBuilder builder)
+    {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null)
+        {
+            return builder.buildFuture();
+        }
+        String uuid = player.getStringUUID();
+        List<RecordingTask> tasks = new ArrayList<>();
+        Map<String, Integer> nameCounts = new HashMap<>();
+        for (RecordingTask task : ReplayRecorder.allTasks())
+        {
+            if (task.ownerUuid().equals(uuid) || task.roster.get(uuid) != null
+                    || ReplayPermissions.canManage(task.ownerUuid(), uuid, admin(player)))
+            {
+                tasks.add(task);
+                nameCounts.merge(task.name(), 1, Integer::sum);
+            }
+        }
+        String prefix = builder.getRemainingLowerCase();
+        for (RecordingTask task : tasks)
+        {
+            String id = task.id().toString();
+            if (matchesPrefix(id, prefix) || matchesPrefix(task.name(), prefix))
+            {
+                builder.suggest(nameCounts.get(task.name()) == 1 ? task.name() : id);
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    static CompletableFuture<Suggestions> suggestTaskParticipants(CommandContext<CommandSourceStack> ctx,
+                                                                  SuggestionsBuilder builder)
+    {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null)
+        {
+            return builder.buildFuture();
+        }
+        String rawTask = argumentOrNull(ctx, "任务ID");
+        RecordingTask task = rawTask == null
+                ? ReplayRecorder.taskForOwner(player.getStringUUID())
+                : resolveTask(player, rawTask);
+        if (task != null)
+        {
+            Map<String, Integer> nameCounts = new HashMap<>();
+            var entries = task.roster.entries().stream()
+                    .filter(entry -> !entry.uuid.equals(player.getStringUUID()))
+                    .toList();
+            for (var entry : entries)
+            {
+                nameCounts.merge(entry.name, 1, Integer::sum);
+            }
+            String prefix = builder.getRemainingLowerCase();
+            for (var entry : entries)
+            {
+                if (matchesPrefix(entry.uuid, prefix) || matchesPrefix(entry.name, prefix))
+                {
+                    builder.suggest(nameCounts.get(entry.name) == 1 ? entry.name : entry.uuid);
+                }
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    static String recordingId(CommandContext<CommandSourceStack> ctx)
+    {
+        String raw = argumentOrNull(ctx, "录像ID");
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (raw == null || player == null)
+        {
+            return raw;
+        }
+        ReplayStorage.ReplayEntry entry = resolveEntry(ctx.getSource().getServer(), player, raw);
+        return entry == null ? raw : entry.recordingId();
+    }
+
+    static ReplayStorage.ReplayEntry resolveEntry(MinecraftServer server, ServerPlayer player, String input)
+    {
+        List<ReplayStorage.ReplayEntry> entries = accessibleEntries(server, player, "all");
+        return entries == null ? null : resolveEntry(entries, input);
+    }
+
+    static ReplayStorage.ReplayEntry resolveEntry(List<ReplayStorage.ReplayEntry> entries, String input)
+    {
+        if (input == null)
+        {
+            return null;
+        }
+        for (ReplayStorage.ReplayEntry entry : entries)
+        {
+            if (entry.recordingId().equalsIgnoreCase(input))
+            {
+                return entry;
+            }
+        }
+        ReplayStorage.ReplayEntry found = null;
+        for (ReplayStorage.ReplayEntry entry : entries)
+        {
+            if (entry.name().equalsIgnoreCase(input) || entry.ownerName().equalsIgnoreCase(input))
+            {
+                if (found != null)
+                {
+                    return null;
+                }
+                found = entry;
+            }
+        }
+        return found;
+    }
+
+    static String taskIdString(CommandContext<CommandSourceStack> ctx)
+    {
+        String raw = argumentOrNull(ctx, "任务ID");
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (raw == null || player == null)
+        {
+            return raw;
+        }
+        RecordingTask task = resolveTask(player, raw);
+        return task == null ? raw : task.id().toString();
+    }
+
+    private static RecordingTask resolveTask(ServerPlayer player, String input)
+    {
+        if (input == null)
+        {
+            return null;
+        }
+        UUID id = parseUuid(input);
+        if (id != null)
+        {
+            RecordingTask task = ReplayRecorder.taskById(id);
+            if (task != null && (task.ownerUuid().equals(player.getStringUUID())
+                    || task.roster.get(player.getStringUUID()) != null
+                    || ReplayPermissions.canManage(task.ownerUuid(), player.getStringUUID(), admin(player))))
+            {
+                return task;
+            }
+        }
+        RecordingTask found = null;
+        for (RecordingTask task : ReplayRecorder.allTasks())
+        {
+            if (!task.ownerUuid().equals(player.getStringUUID())
+                    && task.roster.get(player.getStringUUID()) == null
+                    && !ReplayPermissions.canManage(task.ownerUuid(), player.getStringUUID(), admin(player)))
+            {
+                continue;
+            }
+            if (task.name().equalsIgnoreCase(input))
+            {
+                if (found != null)
+                {
+                    return null;
+                }
+                found = task;
+            }
+        }
+        return found;
+    }
+
+    static String participantUuid(CommandContext<CommandSourceStack> ctx)
+    {
+        String raw = argumentOrNull(ctx, "参与者UUID");
+        String recordingId = recordingId(ctx);
+        if (raw == null || recordingId == null)
+        {
+            return raw;
+        }
+        ReplayData data = ReplayStorage.load(ctx.getSource().getServer(), recordingId);
+        if (data == null)
+        {
+            return raw;
+        }
+        ReplayParticipant participant = resolveParticipant(data, raw);
+        return participant == null ? raw : participant.uuid;
+    }
+
+    static ReplayParticipant resolveParticipant(ReplayData data, String input)
+    {
+        if (input == null)
+        {
+            return null;
+        }
+        for (ReplayParticipant participant : data.participants)
+        {
+            if (participant.uuid.equalsIgnoreCase(input))
+            {
+                return participant;
+            }
+        }
+        ReplayParticipant found = null;
+        for (ReplayParticipant participant : data.participants)
+        {
+            if (participant.name.equalsIgnoreCase(input))
+            {
+                if (found != null)
+                {
+                    return null;
+                }
+                found = participant;
+            }
+        }
+        return found;
+    }
+
+    static String taskParticipantUuid(CommandContext<CommandSourceStack> ctx)
+    {
+        String raw = argumentOrNull(ctx, "玩家UUID");
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (raw == null || player == null)
+        {
+            return raw;
+        }
+        RecordingTask task = resolveTask(player, argumentOrNull(ctx, "任务ID"));
+        if (task == null)
+        {
+            task = ReplayRecorder.taskForOwner(player.getStringUUID());
+        }
+        if (task == null)
+        {
+            return raw;
+        }
+        RecordingRoster.Entry found = null;
+        for (RecordingRoster.Entry entry : task.roster.entries())
+        {
+            if (entry.uuid.equalsIgnoreCase(raw))
+            {
+                return entry.uuid;
+            }
+            if (entry.name.equalsIgnoreCase(raw))
+            {
+                if (found != null)
+                {
+                    return raw;
+                }
+                found = entry;
+            }
+        }
+        return found == null ? raw : found.uuid;
+    }
+
+    static CompletableFuture<Suggestions> suggestPlaybackIds(CommandContext<CommandSourceStack> ctx,
+                                                             SuggestionsBuilder builder)
+    {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null)
+        {
+            return builder.buildFuture();
+        }
+        List<String> ids = PhantomEntityTracker.listVisibleTo(player).stream()
+                .map(instance -> Integer.toString(instance.playbackId)).toList();
+        CommandSupport.suggestMatching(builder, ids);
+        return builder.buildFuture();
+    }
+
+    static CompletableFuture<Suggestions> suggestSources(CommandContext<CommandSourceStack> ctx,
+                                                         SuggestionsBuilder builder)
+    {
+        CommandSupport.suggestMatching(builder, List.of("all", "mine", "fav"));
+        return builder.buildFuture();
+    }
+
+    static List<ReplayStorage.ReplayEntry> accessibleEntries(MinecraftServer server, ServerPlayer player, String from)
     {
         boolean isAdmin = admin(player);
         List<ReplayStorage.ReplayEntry> all = new ArrayList<>();
@@ -1325,7 +1677,7 @@ public final class PlayerReplayCommand
             filters.append(ReplayUi.button("收藏", "/playereplay favlist 1", null, ChatFormatting.AQUA));
             filters.append(" ");
         }
-        if (CarpetPrimaryuanSettings.playerReplay)
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay))
         {
             filters.append(ReplayUi.button("运行中的回放(" + PhantomEntityTracker.activeCount() + ")",
                     "/playereplay playings", null, ChatFormatting.AQUA));
@@ -1443,12 +1795,12 @@ public final class PlayerReplayCommand
         List<String> favorites = ReplayFavorites.list(server, player.getStringUUID());
         boolean faved = favorites != null && favorites.contains(id);
         var actions = ReplayUi.line();
-        if (CarpetPrimaryuanSettings.playerReplay)
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerReplay))
         {
             actions.append(ReplayUi.button("播放", "/playereplay startid " + id,
                     "以你自己的独立观看实例播放幻影", ChatFormatting.GREEN));
         }
-        if (CarpetPrimaryuanSettings.fakePlayerScript && isAdmin)
+        if (PlayerScriptCommand.canUse(player.createCommandSourceStack()))
         {
             if (actions.getSiblings().size() > 0)
             {

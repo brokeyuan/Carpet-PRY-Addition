@@ -3,6 +3,7 @@ package me.primaryuan.carpet.mixins.rule.fakePlayerClones;
 import carpet.commands.PlayerCommand;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.clones.CloneSnapshotManager;
+import me.primaryuan.carpet.command.CommandSupport;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
@@ -41,8 +42,7 @@ public abstract class PlayerCommandRejoinMixin {
                 literal("player")
                         .then(argument("player", word())
                                 .then(literal("rejoin")
-                                        .requires(s -> CarpetPrimaryuanSettings.fakePlayerClones
-                                                && me.primaryuan.carpet.clones.CloneVersionAdapter.isGameMaster(s))
+                                        .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerClones))
                                         .executes(ctx -> {
                                             String name = word_arg(ctx, "player");
                                             var snap = CloneSnapshotManager.load(ctx.getSource().getServer(), name);

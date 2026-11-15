@@ -1,5 +1,6 @@
 package me.primaryuan.carpet.util;
 
+import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.i18n.ServerI18n;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
@@ -57,6 +58,7 @@ public final class FakePlayerSessionManager {
         Phase phase;
         int ticksInPhase = 0;
         int usesDone = 0;
+        boolean cancelled;
 
         Session(ServerPlayer player, String fakePlayerName, String stationDisplayName,
                 int totalUses, Phase phase) {
@@ -90,7 +92,7 @@ public final class FakePlayerSessionManager {
     public static void startTeleport(MinecraftServer server, ServerPlayer initiator,
                                      String fakePlayerName, String stationDisplayName, int totalUses) {
         ensureRegistered();
-        if (!BUSY_FAKE_NAMES.add(fakePlayerName)) {
+        if (isPlayerOnline(server, fakePlayerName) || !BUSY_FAKE_NAMES.add(fakePlayerName)) {
             // 该假人名已有会话占用（其他玩家的同站点 /tpp 进行中）：
             // 不启动会话，避免双方对同一个假人互抢 use/kill
             sendFeedback(initiator, "carpetprimaryuan.command.tpp.fake_player_busy", fakePlayerName);
@@ -120,6 +122,12 @@ public final class FakePlayerSessionManager {
         }
         performPlayerCommand(server, initiator, fakePlayerName, "spawn");
         SESSIONS.put(initiator.getUUID(), new Session(initiator, fakePlayerName, null, 0, Phase.WAIT_JOIN));
+    }
+
+    public static void onRuleChanged() {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakePlayerTpp)) {
+            SESSIONS.values().forEach(session -> session.cancelled = true);
+        }
     }
 
     /** 惰性注册 tick 状态机与服务器停止清理 */
@@ -152,6 +160,14 @@ public final class FakePlayerSessionManager {
      */
     private static boolean tickSession(MinecraftServer server, Session session) {
         session.ticksInPhase++;
+        if (session.cancelled) {
+            // 未完成的召唤仍有机会在超时窗口内上线，只处理确认上线的假人。
+            if (isFakePlayerOnline(server, session.fakePlayerName)) {
+                performConsoleKill(server, session.fakePlayerName);
+                return false;
+            }
+            return session.phase == Phase.WAIT_JOIN && session.ticksInPhase < JOIN_TIMEOUT_TICKS;
+        }
 
         switch (session.phase) {
             case WAIT_JOIN -> {

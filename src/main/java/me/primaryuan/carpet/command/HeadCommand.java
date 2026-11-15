@@ -82,8 +82,14 @@ public final class HeadCommand {
                 dispatcher.register(Commands.literal("playerhead")
                         .requires(HeadCommand::visible)
                         .then(Commands.argument("source", StringArgumentType.word())
+                                .suggests(CommandSupport::suggestOnlinePlayers)
                                 .executes(ctx -> give(ctx, 1, null))
                                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
+                                        .suggests((context, builder) -> {
+                                            CommandSupport.suggestMatching(builder,
+                                                    List.of("1", "8", "16", "32", "64"));
+                                            return builder.buildFuture();
+                                        })
                                         .executes(ctx -> give(ctx,
                                                 IntegerArgumentType.getInteger(ctx, "count"), null))
                                         .then(Commands.argument("targets", EntityArgument.players())
@@ -96,13 +102,13 @@ public final class HeadCommand {
     }
 
     static boolean visible(CommandSourceStack source) {
-        return CarpetPrimaryuanSettings.universalHead && CommandSupport.isAdmin(source);
+        return CommandSupport.allowed(source, CarpetPrimaryuanSettings.universalHead);
     }
 
     private static int give(CommandContext<CommandSourceStack> ctx, int count,
                             Collection<ServerPlayer> targets) {
         CommandSourceStack source = ctx.getSource();
-        if (!CarpetPrimaryuanSettings.universalHead || !CommandSupport.isAdmin(source)) {
+        if (!visible(source)) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.playerhead.no_permission"));
             return 0;
         }
@@ -180,7 +186,7 @@ public final class HeadCommand {
 
     /** 异步完成时复核规则与发起者当前权限；失败即终止并反馈。 */
     private static boolean stillAllowed(Grant grant) {
-        if (!CarpetPrimaryuanSettings.universalHead) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.universalHead)) {
             grant.source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.playerhead.rule_off"));
             return false;
         }
@@ -229,9 +235,12 @@ public final class HeadCommand {
         }
     }
 
-    /** 关闭 universalHead：永久取消未完成发放，重新开启不会复活。 */
+    /** 关闭发放入口时取消未完成的请求。 */
     public static void onRuleChanged() {
-        if (CarpetPrimaryuanSettings.universalHead || PENDING.isEmpty()) return;
+        if (PENDING.isEmpty()) return;
+        if (CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.universalHead)) {
+            return;
+        }
         List<Grant> grants = new ArrayList<>(PENDING);
         PENDING.clear();
         for (Grant grant : grants) {
@@ -321,7 +330,7 @@ public final class HeadCommand {
     }
 
     /**
-     * 完成时复核授权：玩家发起者必须仍在线且当前仍有管理员权限；离线或无法
+     * 完成时复核授权：玩家发起者必须仍在线且符合当前发放权限；离线或无法
      * 确认一律拒绝，不再使用发起命令时的权限快照。
      */
     static boolean authorityStillValid(Authority authority, ServerPlayer currentPlayer,
@@ -333,9 +342,9 @@ public final class HeadCommand {
                                        CommandSourceStack source, CommandSource currentOrigin) {
         if (authority == null || currentOrigin != authority.origin) return false;
         if (!authority.playerSource()) {
-            return CommandSupport.isAdmin(source);
+            return visible(source);
         }
-        return currentPlayer != null && currentlyAdmin(currentPlayer);
+        return currentPlayer != null && currentlyAllowed(currentPlayer);
     }
 
     /**
@@ -367,12 +376,8 @@ public final class HeadCommand {
         }
     }
 
-    static boolean currentlyAdmin(ServerPlayer player) {
-        //#if MC >= 12111
-        return Commands.LEVEL_OWNERS.check(player.permissions());
-        //#else
-        //$$ return player.createCommandSourceStack().hasPermission(4);
-        //#endif
+    static boolean currentlyAllowed(ServerPlayer player) {
+        return visible(player.createCommandSourceStack());
     }
 
     /**

@@ -90,7 +90,7 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
 
     /** CarpetPrimaryuanServer 规则观察者调用：规则关闭时无条件清理（无完成音、无结果） */
     public static void onRuleChanged() {
-        if (!CarpetPrimaryuanSettings.countdown) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.countdown)) {
             forceStop();
         }
     }

@@ -1,6 +1,7 @@
 package me.primaryuan.carpet.handler.playerHat;
 
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
+import me.primaryuan.carpet.command.CommandSupport;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
@@ -73,10 +74,12 @@ public final class PlayerHatHandler {
     }
 
     private static boolean eligible(ServerPlayer player, InteractionHand hand) {
-        return CarpetPrimaryuanSettings.playerHat && hand == InteractionHand.MAIN_HAND
+        return CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerHat) && hand == InteractionHand.MAIN_HAND
                 && player.isAlive() && !player.isSpectator() && !player.isUsingItem()
                 && player.getOffhandItem().isEmpty() && player.canUseSlot(EquipmentSlot.HEAD)
-                && HatUsePolicy.allows(player.getMainHandItem());
+                && HatUsePolicy.allows(player.getMainHandItem())
+                && ("true".equals(CarpetPrimaryuanSettings.playerHat)
+                    || CommandSupport.allowed(player.createCommandSourceStack(), CarpetPrimaryuanSettings.playerHat));
     }
 
     private static boolean aimsAtAir(ServerPlayer player) {

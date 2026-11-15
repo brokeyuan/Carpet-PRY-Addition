@@ -41,7 +41,7 @@ public final class ChatPunishmentCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(Commands.literal("chatpunish")
                     // 规则关闭或非管理员时整棵命令树不可见
-                    .requires(source -> CarpetPrimaryuanSettings.chatPunishment && CommandSupport.isAdmin(source))
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.chatPunishment))
                     .then(buildSet())
                     .then(Commands.literal("clear")
                             .then(Commands.argument("player", GameProfileArgument.gameProfile())
@@ -58,6 +58,11 @@ public final class ChatPunishmentCommand {
             player.then(Commands.literal(mode.id())
                     .executes(ctx -> apply(ctx, mode, 0))
                     .then(Commands.argument("duration", StringArgumentType.word())
+                            .suggests((context, builder) -> {
+                                CommandSupport.suggestMatching(builder,
+                                        java.util.List.of("10m", "30m", "1h", "6h", "1d", "7d", "30d"));
+                                return builder.buildFuture();
+                            })
                             .executes(ctx -> applyWithDuration(ctx, mode))));
         }
         return Commands.literal("set").then(player);

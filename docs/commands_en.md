@@ -36,6 +36,10 @@
 
 ---
 
+## /pry feature menu
+
+`/pry` opens the main feature panel, with buttons that wrap to the chat width. PVP, riding, pickup, pat preferences and hats can be toggled or used directly. Green means enabled and gray means disabled. Disabling a feature hides its entry. Fake games, replay, fake-player scripts, timers and the magic brush each have a one-click panel; timer and brush details also open through `/timer panel` and `/magicbrush panel`. The last button opens Docs (`/pry docx`) with rule descriptions, current and default values, and common command syntax. Players who can edit Carpet rules can toggle boolean rules or open the Carpet options of a command rule. Use `/carpet setDefault` to keep changes across restarts. See the [rule guide](rules_en.md#command-permissions) for access settings.
+
 ## Fake Player Pearl Teleport Commands
 
 ### /tpp - Fake Player Pearl Teleport
@@ -251,7 +255,7 @@ With `playerHat` enabled, main-hand air use also swaps whole stacks when the off
 
 ### Permission
 
-- Visible and usable while `universalHead` is enabled and the source is an admin (permission level 4)
+- Set grant access with `universalHead`. Choose `4` to restrict it to administrators.
 - Console/RCON pass at level 4; command blocks are refused
 - The command is hidden while the rule is disabled
 
@@ -305,6 +309,8 @@ Adds an independent `dropall` sub-command to Carpet's `/player <name>` command t
 | `perTick` | `dropall perTick <times>` | Drop one stack `<times>` times per second (20 ticks) |
 | `randomly` | `dropall randomly <min> <max>` | Use a random value in `[min, max]` ticks as the next interval (re-rolled each time) |
 | `stop` | `dropall stop` | Stop the continuous drop task |
+
+`interval`/`after`/`perTick`/`randomly` numeric arguments suggest common presets with Tab.
 
 ### Permission
 
@@ -517,6 +523,10 @@ Available when the `fakePlayerClones` rule is on (level 2+). Multiple real Carpe
 ```
 
 Actions: `stop` `drop` `dropstack` `swaphands` `jump` `use` `attack` `sneak` `unsneak` `slot1`~`slot9` (reuses Carpet ActionPack; `slotN` is hotbar slot N, action state and selected slot stay per clone, no global selection).
+
+### Completion
+
+Group names complete by prefix; after a group is typed, `cloneId` lists only that group's online ids.
 
 ### Notes
 
@@ -812,6 +822,8 @@ Use `||` for a literal `|`; legacy color codes use `&` (e.g. `&c`), `&&` for a l
 | `sound` | true/false | `true` | Click sound per character |
 | `drop` | true/false | `true` | Drop after holding (false = fade in place) |
 
+Option keys and common values complete with Tab; out-of-range values are clamped as described above.
+
 ### Behavior Details
 
 - Pop-in: one character every 2 ticks, each with a random ±45° tilt, 1.8x scale settling and a random y jitter, plus a click sound (volume 1.0 / pitch 1.2)
@@ -840,14 +852,14 @@ Use `||` for a literal `|`; legacy color codes use `&` (e.g. `&c`), `&&` for a l
 
 ## /timer - Timer
 
-> **Related rule**: `countdown` (on by default)
+> **Related rule**: `countdown` (off by default)
 
 The unified entry for count-up and countdown: one active timer per server, both directions sharing pause/resume/stop controls; four display positions and three effect tiers combine freely, and the common cases are one short command. Timing follows real elapsed time (low TPS does not stretch it), implemented purely with server packets — vanilla clients work.
 
 ### Permission
 
-- Permission level 2: admins and command blocks, hidden from regular players
-- When the `countdown` rule is off the command stays visible and reports "feature is off" on use
+- Use the `countdown` rule to set access to both timer commands
+- Setting `countdown` to `false` hides both commands and clears the active timer.
 
 ### Syntax
 
@@ -862,6 +874,7 @@ The unified entry for count-up and countdown: one active timer per server, both 
 - `/timer label <label>` — change the label
 - `/timer players <selector>` — change targets
 - `/timer` — brief status when a timer is active; usage examples and last result otherwise
+- `/timer panel` — open the clickable panel (start, pause/resume, stop, add/remove time, display, style, sound)
 
 ### Options and defaults
 
@@ -931,7 +944,7 @@ simple is silent by default; `/timer sound on` enables sounds for the running se
 
 ## /countdown - Legacy Countdown (compatibility entry)
 
-> **Related rule**: `countdown` (on by default)
+> **Related rule**: `countdown` (off by default)
 
 The legacy syntax is kept and shares the same manager and active session with /timer (both entries view and control the same timer). Prefer /timer for new usage.
 
@@ -946,7 +959,7 @@ The legacy syntax is kept and shares the same manager and active session with /t
 - `/countdown set milestones <on|off>` — legacy beat table (30m/15m/10m/5m/1m/30s/15s once each, still honoring the selected channels)
 - `/countdown set sound <on|off>` — sounds
 
-Time formats, selectors and permissions match /timer (permission level 2; the disabled rule reports "feature is off").
+Time formats, selectors and permissions match /timer.
 ## /fakegame - Fake Games
 
 The `fakeGames` rule controls the whole tree (hidden when off). `/fakegame` is the main entry and `/fg` is an alias for the same tree. The main panel links to the game list, current session, leaderboard, personal stats and admin settings (admin only). Every button carries a session ID; old invites or buttons report an expired session.
@@ -980,6 +993,10 @@ The `fakeGames` rule controls the whole tree (hidden when off). `/fakegame` is t
 /fakegame admin takeover <create|adjust|start> <on|off>
 /fakegame admin preset <name> <radius> <minY> <maxY> [rect <width> <length>]
 ```
+
+#### Completion
+
+Session IDs, game types, setting keys and setting values complete by prefix; numeric settings also suggest quick presets and range endpoints.
 
 The lobby no longer auto-starts when the minimum player count is met: a player with start permission clicks Start. If a condition fails during the countdown (players, death, disconnect, dimension, disabled dependency, or an invalid goal/target/hill/hazard), the session returns to the lobby with the reason. The lobby and the real start use the same validation set.
 
@@ -1140,7 +1157,7 @@ Hand edits must obey: `servers` must exist and be an object; `host` a string and
 
 ### Permissions
 
-- Admin-only (permission level 4); the console works
+- Use the `chatPunishment` rule to set access. Choose `4` to restrict it to administrators
 - The whole command tree is hidden while the `chatPunishment` rule is off
 
 ### Description
@@ -1200,6 +1217,10 @@ Commands, private messages and system messages are unaffected; with the rule off
 /playereplay panel
 ```
 
+#### Completion
+
+Recording ID, task ID and participant UUID accept either the internal value or a display name. Prefix matching covers ID, name and creator name (case-insensitive); completion inserts the display name, falling back to the ID/UUID when names collide. `source` completes to `all`, `mine`, `fav`.
+
 #### Permissions
 
 - Root command: all players, with `playerReplay` or `fakePlayerScript` enabled.
@@ -1246,6 +1267,10 @@ The idle main panel keeps only “玩家回放”, “开始录制” and “录
 
 #### Permissions
 
+#### Completion
+
+Recording ID/name, participant UUID/name, running script bots and fake-player names complete by prefix. Completion inserts the display name and falls back to the UUID when names collide; recording and participant arguments also accept display names.
+
 Level 2 (game master); requires `fakePlayerScript`. Script control additionally checks that the operator is the session owner or an administrator.
 
 #### Description
@@ -1274,10 +1299,12 @@ Draw 3D strokes. The tip probes up to depth blocks along the crosshair and rests
 
 ### Syntax
 
+- `/magicbrush` — toggle your own drawing mode
 - `/magicbrush on` — enter painting mode (spectator/riding rejected)
 - `/magicbrush off` — exit; saved strokes are kept
 - `/magicbrush pen down` / `pen up` — manual pen control (idempotent)
 - `/magicbrush status` — show pen state, color mode, material (current selection while ready, captured material while drawing), width, depth, smoothness, stroke segments, saved count and budget
+- `/magicbrush panel` — open the clickable panel (enter/exit, pen down/up, undo/redo, color, width, depth, smoothness)
 - `/magicbrush color <dye name>` — fix the color (no longer follows either hand)
 - `/magicbrush color auto` — unfix and follow both hands again (offhand first)
 - `/magicbrush width <0.03~1.0>` — set stroke width (blocks, diameter)

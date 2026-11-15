@@ -10,12 +10,12 @@ import net.minecraft.commands.CommandSourceStack;
  * <p>规则关掉后命令与新建入口都会消失，但已存在的共享库存仍需继续按
  * 组语义运行；先让用户整组退出再关闭，避免保护逻辑被半途停用。</p>
  */
-public final class FakePlayerClonesValidator extends Validator<Boolean> {
+public final class FakePlayerClonesValidator extends Validator<String> {
 
     @Override
-    public Boolean validate(CommandSourceStack source, CarpetRule<Boolean> rule,
-                            Boolean newValue, String userInput) {
-        if (Boolean.FALSE.equals(newValue) && CloneGroupRegistry.hasLiveMembers()) {
+    public String validate(CommandSourceStack source, CarpetRule<String> rule,
+                           String newValue, String userInput) {
+        if ("false".equals(newValue) && CloneGroupRegistry.hasLiveMembers()) {
             return null;
         }
         return newValue;
