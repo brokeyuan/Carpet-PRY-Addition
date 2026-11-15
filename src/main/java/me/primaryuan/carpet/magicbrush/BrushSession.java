@@ -1,6 +1,6 @@
 package me.primaryuan.carpet.magicbrush;
 
-import net.minecraft.network.chat.Component;
+import me.primaryuan.carpet.i18n.ServerI18n;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -267,11 +267,11 @@ public final class BrushSession {
             return true;
         }
         if (repository.isReadOnly()) {
-            player.message(Component.translatable("carpetprimaryuan.magicbrush.readonly"));
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.readonly"));
             return false;
         }
         if (!repository.hasRoomFor(player.uuid(), dimension, 0)) {
-            player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.budget"));
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.budget"));
             return false;
         }
         // 抬笔/换材/跨面后的交接尚未完成就重新落笔：旧活动显示转成交接尾段，
@@ -519,7 +519,7 @@ public final class BrushSession {
         // 跨面：旧尾段由新笔接手，旧笔立即显示（延后等待会留下空档）
         FinishResult result = finishStroke(true, false, 0);
         if (result == FinishResult.FAILED) {
-            player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.save_failed"));
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.save_failed"));
             return false;
         }
         if (!startPen()) {
@@ -726,12 +726,12 @@ public final class BrushSession {
         strokeTicks++;
         if (strokeTicks > BrushLimits.MAX_STROKE_TICK_COUNT) {
             endPen();
-            player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.limit"));
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.limit"));
             return;
         }
         if (!BrushLimits.pointInLimits(p)) {
             breakStroke(false);
-            player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.out_of_range"));
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.out_of_range"));
             return;
         }
         if (currentPoints.isEmpty()) {
@@ -755,18 +755,18 @@ public final class BrushSession {
         if (segments > BrushLimits.MAX_SEGMENTS_PER_TICK) {
             // 移动过快：不生成贯穿远处的长线，只提交已确认点
             breakStroke(false);
-            player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.too_fast"));
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.too_fast"));
             return;
         }
         int strokeRoom = BrushLimits.MAX_STROKE_SEGMENTS - (currentPoints.size() - 1);
         if (segments > strokeRoom) {
             breakStroke(false);
-            player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.limit"));
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.limit"));
             return;
         }
         if (!budgetOk(segments)) {
             breakStroke(false);
-            player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.budget"));
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.budget"));
             return;
         }
         Vec3 dir = p.subtract(last).scale(1.0 / dist);
@@ -776,7 +776,7 @@ public final class BrushSession {
             Vec3 point = i == segments ? p : last.add(dir.scale(step * i));
             if (!BrushLimits.pointInLimits(point)) {
                 breakStroke(false);
-                player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.out_of_range"));
+                player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.out_of_range"));
                 return;
             }
             currentPoints.add(point);
@@ -931,10 +931,10 @@ public final class BrushSession {
                     : Math.min(handoffRefs.get(0).segIdx(), handoffLastSegment);
             handoffWaitTicks = BrushLimits.HANDOFF_MAX_WAIT_TICKS;
             if (!silent) {
-                player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.saved",
+                player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.saved",
                         stroke.segmentCount()));
                 if (truncated) {
-                    player.message(Component.translatable("carpetprimaryuan.magicbrush.stroke.truncated"));
+                    player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.truncated"));
                 }
             }
             return FinishResult.COMMITTED;
@@ -948,7 +948,7 @@ public final class BrushSession {
         LOGGER.warn("magicbrush commit failed owner={} stroke={} failure={} detail={}",
                 player.uuid(), currentStrokeId, result.failure(), result.detail());
         if (!silent) {
-            player.message(Component.translatable(messageKey(result.failure())));
+            player.message(ServerI18n.tr(messageKey(result.failure())));
         }
         return FinishResult.FAILED;
     }

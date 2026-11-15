@@ -1,6 +1,7 @@
 package me.primaryuan.carpet.magicbrush;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.PlainTextContents;
 import net.minecraft.world.phys.Vec3;
 import me.primaryuan.carpet.util.TestRegistries;
 import org.junit.jupiter.api.BeforeAll;
@@ -19,6 +20,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -821,6 +823,8 @@ class BrushSessionStateTest {
         assertFalse(s.startPen());
         assertEquals(BrushSession.PenState.READY, s.penState());
         assertFalse(player.messages.isEmpty(), "应给出只读提示");
+        assertInstanceOf(PlainTextContents.class, player.messages.getFirst().getContents(),
+                "客户端应收到由服务端解析的普通文本");
     }
 
     /** R03：保存失败时 Session→Repository→Renderer 的待创建预览全部回收且不抛异常 */

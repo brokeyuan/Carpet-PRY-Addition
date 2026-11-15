@@ -1,6 +1,6 @@
 package me.primaryuan.carpet.magicbrush;
 
-import net.minecraft.network.chat.Component;
+import me.primaryuan.carpet.i18n.ServerI18n;
 import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 //#if MC >= 12103
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
@@ -111,27 +111,27 @@ public class MagicBrushManager {
     /** 进入绘画；成功返回 true。旁观、骑乘、额度满、规则关闭时拒绝 */
     public static boolean start(ServerPlayer raw, boolean ruleEnabled) {
         if (!ruleEnabled) {
-            raw.sendSystemMessage(Component.translatable("carpetprimaryuan.magicbrush.disabled"));
+            raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.disabled"));
             return false;
         }
         if (SESSIONS.containsKey(raw.getUUID())) {
-            raw.sendSystemMessage(Component.translatable("carpetprimaryuan.magicbrush.already"));
+            raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.already"));
             return false;
         }
         if (raw.isSpectator()) {
-            raw.sendSystemMessage(Component.translatable("carpetprimaryuan.magicbrush.spectator"));
+            raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.spectator"));
             return false;
         }
         if (raw.isPassenger()) {
-            raw.sendSystemMessage(Component.translatable("carpetprimaryuan.magicbrush.riding"));
+            raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.riding"));
             return false;
         }
         if (MagicBrushServices.repository() == null) {
-            raw.sendSystemMessage(Component.translatable("carpetprimaryuan.magicbrush.disabled"));
+            raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.disabled"));
             return false;
         }
         if (SESSIONS.size() >= BrushLimits.MAX_SESSIONS) {
-            raw.sendSystemMessage(Component.translatable("carpetprimaryuan.magicbrush.sessions_full"));
+            raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.sessions_full"));
             return false;
         }
         ServerBrushPlayer player = new ServerBrushPlayer(raw);
@@ -139,10 +139,10 @@ public class MagicBrushManager {
                 player.dimension(), MagicBrushServices.repository(), ManagerHost.INSTANCE);
         SESSIONS.put(player.uuid(), session);
         ADJUST.remove(player.uuid());
-        raw.sendSystemMessage(Component.translatable("carpetprimaryuan.magicbrush.on",
+        raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.on",
                 String.format("%.1f", session.depth())));
         if (MagicBrushServices.repository().isReadOnly()) {
-            raw.sendSystemMessage(Component.translatable("carpetprimaryuan.magicbrush.readonly"));
+            raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.readonly"));
         }
         return true;
     }
@@ -155,7 +155,7 @@ public class MagicBrushManager {
             return false;
         }
         session.end(false);
-        raw.sendSystemMessage(Component.translatable("carpetprimaryuan.magicbrush.off"));
+        raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.off"));
         return true;
     }
 
@@ -276,12 +276,12 @@ public class MagicBrushManager {
             case WIDTH -> String.format("%.2f", session.width());
             case SMOOTH -> String.valueOf(session.smooth());
         };
-        player.connection.send(new ClientboundSetActionBarTextPacket(
-                Component.translatable("carpetprimaryuan.magicbrush.adjust.hint",
-                        Component.translatable(knobKey), value,
-                        Component.translatable(session.tipOnWall()
-                                ? "carpetprimaryuan.magicbrush.adjust.wall"
-                                : "carpetprimaryuan.magicbrush.adjust.air"))));
+        String surfaceKey = session.tipOnWall()
+                ? "carpetprimaryuan.magicbrush.adjust.wall"
+                : "carpetprimaryuan.magicbrush.adjust.air";
+        var hint = ServerI18n.tr("carpetprimaryuan.magicbrush.adjust.hint",
+                ServerI18n.tr(knobKey).getString(), value, ServerI18n.tr(surfaceKey).getString());
+        player.connection.send(new ClientboundSetActionBarTextPacket(hint));
     }
 
     /** 退出调节并还原槽位（松开潜行、落笔、退出会话共用） */
