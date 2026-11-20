@@ -11,6 +11,7 @@ import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.TptoAddress;
 import me.primaryuan.carpet.TptoConfigManager;
 import me.primaryuan.carpet.i18n.ServerI18n;
+import me.primaryuan.carpet.util.TptoPinyin;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -22,21 +23,18 @@ import net.minecraft.network.protocol.common.ClientboundTransferPacket;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * 跨服传送命令：/tpto（全员，点击列表即转移）与 /tptoset（管理员，服务器列表管理）。
+ * 跨服传送命令：/tpto（全员）与 /tptoset（管理员）。
  *
- * <p>传送走原版 transfer 协议：向执行玩家本人下发
- * {@link ClientboundTransferPacket}，客户端断开并连入目标服；无需客户端模组，
- * 不经过代理端。目标服必须在 server.properties 开启 accepts-transfers=true，
- * 否则客户端连接会被目标服以 transfers_disabled 踢出。</p>
- *
- * <p>一条服务器记录对应一个地址和端口（v3）。目标按英文标识或展示名定位，
- * 补全插入英文标识；地址:端口为单个参数，由 greedy 参数 + 纯解析拆分，
- * 不引入需要客户端注册的自定义参数类型。</p>
+ * <p>配置以地址（host:port）为主键，展示名可选，标识可多个。玩家输入地址、
+ * 展示名、标识或展示名的拼音前缀都能定位；Tab 补全插入展示名（无展示名时插地址）。
+ * 传送走原版 transfer 协议，永远只转移执行玩家本人。</p>
  */
 public class TptoCommand {
 
@@ -50,7 +48,7 @@ public class TptoCommand {
             LiteralArgumentBuilder<CommandSourceStack> tptoRoot = Commands.literal("tpto")
                     .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.serverTransfer));
 
-            // /tpto <server> — 传送（标识或展示名；greedy 使裸中文/含空格展示名可直接输入）
+            // /tpto <地址|展示名|标识> — greedy 使裸中文/含空格展示名可直接输入
             tptoRoot.then(Commands.argument(SERVER_ARG, StringArgumentType.greedyString())
                     .suggests(TptoCommand::suggestTargets)
                     .executes(TptoCommand::transfer));
@@ -61,23 +59,37 @@ public class TptoCommand {
 
             // === /tptoset — 服务器管理命令（规则关闭或非管理员时整棵不可见）===
             LiteralArgumentBuilder<CommandSourceStack> setRoot = Commands.literal("tptoset")
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.serverTransfer) && CommandSupport.isAdmin(source));
+                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.serverTransfer)
+                            && CommandSupport.isAdmin(source));
 
-            // /tptoset — 展示已配置服务器（每行可点击删除）
             setRoot.executes(TptoCommand::manageList);
 
-            // /tptoset addserver <地址:端口> <标识> [展示名] — 添加服务器（一服一地址）
+            // /tptoset addserver <地址:端口> — 只登记地址
             setRoot.then(Commands.literal("addserver")
                     .then(Commands.argument(ARGS_ARG, StringArgumentType.greedyString())
                             .executes(TptoCommand::addServer)));
 
-            // /tptoset removeserver <服务器> — 删除整条记录（标识或展示名）
+            // /tptoset display <地址:端口> [展示名] — 设置/清除展示名
+            setRoot.then(Commands.literal("display")
+                    .then(Commands.argument(ARGS_ARG, StringArgumentType.greedyString())
+                            .executes(TptoCommand::setDisplay)));
+
+            // /tptoset alias <展示名|地址:端口|标识> <标识> — 添加标识（可多次）
+            setRoot.then(Commands.literal("alias")
+                    .then(Commands.argument(ARGS_ARG, StringArgumentType.greedyString())
+                            .executes(TptoCommand::addAlias)));
+
+            // /tptoset unalias <展示名|地址:端口|标识> <标识> — 删除单个标识
+            setRoot.then(Commands.literal("unalias")
+                    .then(Commands.argument(ARGS_ARG, StringArgumentType.greedyString())
+                            .executes(TptoCommand::removeAlias)));
+
+            // /tptoset removeserver <地址|展示名|标识> — 删除整台服务器
             setRoot.then(Commands.literal("removeserver")
                     .then(Commands.argument(SERVER_ARG, StringArgumentType.greedyString())
                             .suggests(TptoCommand::suggestTargets)
                             .executes(TptoCommand::removeServer)));
 
-            // /tptoset reload — 重新加载配置文件（手改 tpto.json 后生效）
             setRoot.then(Commands.literal("reload")
                     .executes(TptoCommand::reload));
 
@@ -87,9 +99,6 @@ public class TptoCommand {
 
     // ===== 玩家：列表与传送 =====
 
-    /**
-     * /tpto（无参数）- 列出全部可转移服务器；名称可点击传送，悬停显示地址与端口。
-     */
     private static int listServers(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         List<TptoConfigManager.ServerView> views = TptoConfigManager.getServerViews();
@@ -107,21 +116,18 @@ public class TptoCommand {
         return 1;
     }
 
-    /** 单个服务器行：名称点击即传送，悬停显示目标地址:端口（IPv6 带方括号） */
+    /** 单个服务器行：展示名点击即传送，悬停显示地址与标识 */
     private static MutableComponent serverRow(TptoConfigManager.ServerView view) {
         String label = ServerI18n.tr("carpetprimaryuan.command.tpto.list_entry", view.displayName()).getString();
         return Component.literal(label).withStyle(style -> style
-                .withClickEvent(runCommand("/tpto " + view.name()))
+                .withClickEvent(runCommand("/tpto " + view.commandTarget()))
                 .withHoverEvent(showText(ServerI18n.tr(
                         "carpetprimaryuan.command.tpto.list_entry_hover",
-                        TptoAddress.format(view.host(), view.port()))))
+                        view.address(),
+                        view.aliases().isEmpty() ? "-" : String.join(", ", view.aliases()))))
                 .withUnderlined(true));
     }
 
-    /**
-     * /tpto &lt;server&gt; - 以执行玩家本人的身份转移（requires 已保证 serverTransfer=true）。
-     * 永远只转移命令来源玩家，不提供指定他人的形式；控制台不可执行。
-     */
     private static int transfer(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         ServerPlayer player = CommandSupport.requirePlayer(context);
@@ -136,27 +142,20 @@ public class TptoCommand {
         if (target.isEmpty()) {
             return listServers(context);
         }
-        String internalName = TptoConfigManager.resolveInternalName(target);
-        TptoConfigManager.ServerEntry server = internalName == null
-                ? null : TptoConfigManager.getServer(internalName);
-        if (server == null) {
+        TptoConfigManager.ResolvedServer resolved = TptoConfigManager.resolve(target);
+        if (resolved == null) {
             sendServerNotFound(source, target);
             return 0;
         }
-
-        // 原版 transfer 协议：服务端下发目标地址，客户端断开并连入目标服
+        TptoConfigManager.ServerEntry server = resolved.entry();
         player.connection.send(new ClientboundTransferPacket(server.host(), server.port()));
         source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tpto.transferring",
-                TptoConfigManager.getDisplayName(internalName),
-                TptoAddress.format(server.host(), server.port())), false);
+                server.effectiveDisplayName(), server.address()), false);
         return 1;
     }
 
-    // ===== 管理：服务器列表 =====
+    // ===== 管理 =====
 
-    /**
-     * /tptoset（无参数）- 展示已配置服务器；每行尾部 [删除] 可点击。
-     */
     private static int manageList(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         List<TptoConfigManager.ServerView> views = TptoConfigManager.getServerViews();
@@ -164,14 +163,13 @@ public class TptoCommand {
             source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tptoset.list_empty"), false);
             return 1;
         }
-
         MutableComponent message = Component.empty()
                 .append(ServerI18n.tr("carpetprimaryuan.command.tptoset.list_header"));
         for (TptoConfigManager.ServerView view : views) {
             message = message.append(Component.literal("\n"))
                     .append(ServerI18n.tr("carpetprimaryuan.command.tptoset.entry",
-                            view.displayName(), view.name(),
-                            TptoAddress.format(view.host(), view.port())))
+                            view.displayName(), view.address(),
+                            view.aliases().isEmpty() ? "-" : String.join(", ", view.aliases())))
                     .append(Component.literal(" "))
                     .append(deleteButton(view));
         }
@@ -182,53 +180,39 @@ public class TptoCommand {
         return 1;
     }
 
-    /** 管理列表中服务器行的 [删除] 按钮：点击执行 /tptoset removeserver &lt;标识&gt; */
     private static MutableComponent deleteButton(TptoConfigManager.ServerView view) {
         String label = ServerI18n.tr("carpetprimaryuan.command.tptoset.entry_delete").getString();
         return Component.literal(label).withStyle(style -> style
-                .withClickEvent(runCommand("/tptoset removeserver " + view.name()))
+                .withClickEvent(runCommand("/tptoset removeserver " + view.address()))
                 .withHoverEvent(showText(ServerI18n.tr(
                         "carpetprimaryuan.command.tptoset.entry_delete_hover", view.displayName()))));
     }
 
-    /**
-     * /tptoset addserver &lt;地址:端口&gt; &lt;标识&gt; [展示名] - 添加服务器（一服一地址）。
-     * 标识或展示名与现有记录忽略大小写重名时拒绝（修改须先 removeserver 再 addserver）。
-     */
     private static int addServer(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
-
-        AddArgs args = parseAddArgs(context.getArgument(ARGS_ARG, String.class));
-        if (args == null) {
+        String raw = context.getArgument(ARGS_ARG, String.class);
+        String addressText = raw == null ? "" : raw.trim();
+        if (addressText.isEmpty() || addressText.indexOf(' ') >= 0) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.add_usage"));
             return 0;
         }
         TptoAddress address;
         try {
-            address = TptoAddress.parse(args.address());
+            address = TptoAddress.parse(addressText);
         } catch (IllegalArgumentException e) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.invalid_address",
-                    args.address(), e.getMessage()));
+                    addressText, e.getMessage()));
             return 0;
         }
-        if (!TptoConfigManager.isValidId(args.id())) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.invalid_id", args.id()));
-            return 0;
-        }
-
-        TptoConfigManager.MutationStatus status = TptoConfigManager.addServer(
-                args.id(), address.host(), address.port(), args.displayName());
+        TptoConfigManager.MutationStatus status = TptoConfigManager.addServer(address.host(), address.port());
         switch (status) {
             case OK -> {
-                String display = TptoConfigManager.getDisplayName(args.id());
                 source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tptoset.added",
-                        display, address.format()), false);
+                        address.format()), false);
                 return 1;
             }
-            case DUPLICATE_ID -> source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.exists",
-                    args.id(), args.id()));
-            case NAME_CONFLICT -> source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.name_conflict",
-                    args.displayName() == null ? args.id() : args.displayName()));
+            case DUPLICATE_ADDRESS -> source.sendFailure(ServerI18n.tr(
+                    "carpetprimaryuan.command.tptoset.duplicate_address", address.format()));
             case WRITE_PROTECTED -> source.sendFailure(
                     ServerI18n.tr("carpetprimaryuan.command.tptoset.write_protected"));
             default -> source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.save_failed"));
@@ -236,30 +220,107 @@ public class TptoCommand {
         return 0;
     }
 
-    /**
-     * /tptoset removeserver &lt;服务器&gt; - 按标识或展示名删除整条记录。
-     */
+    private static int setDisplay(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DisplayArgs args = parseDisplayArgs(context.getArgument(ARGS_ARG, String.class));
+        if (args == null) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.display_usage"));
+            return 0;
+        }
+        TptoConfigManager.MutationStatus status = TptoConfigManager.setDisplayName(args.address(), args.displayName());
+        switch (status) {
+            case OK -> {
+                String effective = args.displayName() == null ? args.address() : args.displayName();
+                boolean cleared = args.displayName() == null;
+                source.sendSuccess(() -> ServerI18n.tr(cleared
+                                ? "carpetprimaryuan.command.tptoset.display_cleared"
+                                : "carpetprimaryuan.command.tptoset.display_set",
+                        args.address(), effective), false);
+                return 1;
+            }
+            case NOT_FOUND -> sendServerNotFound(source, args.address());
+            case INVALID_DISPLAY -> source.sendFailure(ServerI18n.tr(
+                    "carpetprimaryuan.command.tptoset.invalid_display", args.displayName()));
+            case DISPLAY_CONFLICT -> source.sendFailure(ServerI18n.tr(
+                    "carpetprimaryuan.command.tptoset.display_conflict", args.displayName()));
+            case WRITE_PROTECTED -> source.sendFailure(
+                    ServerI18n.tr("carpetprimaryuan.command.tptoset.write_protected"));
+            default -> source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.save_failed"));
+        }
+        return 0;
+    }
+
+    private static int addAlias(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        AliasArgs args = parseAliasArgs(context.getArgument(ARGS_ARG, String.class));
+        if (args == null) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.alias_usage"));
+            return 0;
+        }
+        TptoConfigManager.MutationStatus status = TptoConfigManager.addAlias(args.target(), args.alias());
+        switch (status) {
+            case OK -> {
+                source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tptoset.alias_added",
+                        args.alias(), args.target()), false);
+                return 1;
+            }
+            case NOT_FOUND -> sendServerNotFound(source, args.target());
+            case INVALID_ALIAS -> source.sendFailure(ServerI18n.tr(
+                    "carpetprimaryuan.command.tptoset.invalid_alias", args.alias()));
+            case ALIAS_EXISTS -> source.sendFailure(ServerI18n.tr(
+                    "carpetprimaryuan.command.tptoset.alias_exists", args.alias(), args.target()));
+            case ALIAS_CONFLICT -> source.sendFailure(ServerI18n.tr(
+                    "carpetprimaryuan.command.tptoset.alias_conflict", args.alias()));
+            case WRITE_PROTECTED -> source.sendFailure(
+                    ServerI18n.tr("carpetprimaryuan.command.tptoset.write_protected"));
+            default -> source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.save_failed"));
+        }
+        return 0;
+    }
+
+    private static int removeAlias(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        AliasArgs args = parseAliasArgs(context.getArgument(ARGS_ARG, String.class));
+        if (args == null) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.alias_usage"));
+            return 0;
+        }
+        TptoConfigManager.MutationStatus status = TptoConfigManager.removeAlias(args.target(), args.alias());
+        switch (status) {
+            case OK -> {
+                source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tptoset.alias_removed",
+                        args.alias(), args.target()), false);
+                return 1;
+            }
+            case NOT_FOUND -> sendServerNotFound(source, args.target());
+            case ALIAS_NOT_FOUND -> source.sendFailure(ServerI18n.tr(
+                    "carpetprimaryuan.command.tptoset.alias_not_found", args.alias(), args.target()));
+            case WRITE_PROTECTED -> source.sendFailure(
+                    ServerI18n.tr("carpetprimaryuan.command.tptoset.write_protected"));
+            default -> source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.save_failed"));
+        }
+        return 0;
+    }
+
     private static int removeServer(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
-
         String raw = context.getArgument(SERVER_ARG, String.class);
         String target = parseTarget(raw);
         if (target == null) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tpto.invalid_target", raw));
             return 0;
         }
-        String internalName = TptoConfigManager.resolveInternalName(target);
-        if (internalName == null) {
+        TptoConfigManager.ResolvedServer resolved = TptoConfigManager.resolve(target);
+        if (resolved == null) {
             sendServerNotFound(source, target);
             return 0;
         }
-
-        String displayName = TptoConfigManager.getDisplayName(internalName);
-        TptoConfigManager.MutationStatus status = TptoConfigManager.removeServer(internalName);
+        String display = resolved.entry().effectiveDisplayName();
+        TptoConfigManager.MutationStatus status = TptoConfigManager.removeServer(target);
         switch (status) {
             case OK -> {
                 source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tptoset.removed",
-                        displayName), false);
+                        display), false);
                 return 1;
             }
             case WRITE_PROTECTED -> source.sendFailure(
@@ -269,10 +330,6 @@ public class TptoCommand {
         return 0;
     }
 
-    /**
-     * /tptoset reload - 从盘重读 tpto.json（手改文件后无需重启）。
-     * 任何失败保留现有列表并暂停写入，修复文件并成功 reload 后恢复。
-     */
     private static int reload(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         TptoConfigManager.ReloadResult result = TptoConfigManager.reload();
@@ -295,7 +352,6 @@ public class TptoCommand {
 
     // ===== 共用 =====
 
-    /** 服务器未找到的统一失败提示（列表为空时给空态引导） */
     private static void sendServerNotFound(CommandSourceStack source, String input) {
         List<String> names = TptoConfigManager.getDisplayNames();
         if (names.isEmpty()) {
@@ -306,28 +362,55 @@ public class TptoCommand {
         }
     }
 
-    /** /tpto 与 removeserver 的目标补全：标识或展示名前缀匹配（忽略大小写），插入英文标识 */
+    /** 补全：匹配地址/展示名/标识/拼音前缀，插入展示名（无展示名插地址） */
     private static CompletableFuture<Suggestions> suggestTargets(
             CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        Set<String> inserted = new LinkedHashSet<>();
         for (TptoConfigManager.ServerView view : matchTargets(builder.getRemaining(),
                 TptoConfigManager.getServerViews())) {
-            builder.suggest(view.name(), Component.literal(view.displayName()));
+            String text = view.commandTarget();
+            if (!inserted.add(text)) {
+                continue;
+            }
+            String hover = view.displayName().equals(view.address())
+                    ? view.address()
+                    : view.displayName() + " · " + view.address()
+                    + (view.aliases().isEmpty() ? "" : " · " + String.join(", ", view.aliases()));
+            builder.suggest(text, Component.literal(hover));
         }
         return builder.buildFuture();
     }
 
-    /** 目标前缀匹配（纯函数）：标识或有效展示名按 Locale.ROOT 忽略大小写，返回匹配记录 */
+    /**
+     * 目标前缀匹配（纯函数）：地址、展示名、标识、展示名拼音均按 Locale.ROOT 忽略大小写。
+     * 拼音键包含全拼、首字母与任意音节起点（见 {@link TptoPinyin}）。
+     */
     static List<TptoConfigManager.ServerView> matchTargets(String prefix,
                                                            List<TptoConfigManager.ServerView> views) {
-        String needle = prefix.toLowerCase(Locale.ROOT);
+        String needle = prefix == null ? "" : prefix.toLowerCase(Locale.ROOT);
         List<TptoConfigManager.ServerView> matched = new ArrayList<>();
         for (TptoConfigManager.ServerView view : views) {
-            if (view.name().toLowerCase(Locale.ROOT).startsWith(needle)
-                    || view.displayName().toLowerCase(Locale.ROOT).startsWith(needle)) {
+            if (startsWithIgnoreCase(view.address(), needle)
+                    || startsWithIgnoreCase(view.displayName(), needle)
+                    || anyStartsWith(view.aliases(), needle)
+                    || anyStartsWith(TptoPinyin.keys(view.displayName()), needle)) {
                 matched.add(view);
             }
         }
         return matched;
+    }
+
+    private static boolean startsWithIgnoreCase(String value, String lowerPrefix) {
+        return value != null && value.toLowerCase(Locale.ROOT).startsWith(lowerPrefix);
+    }
+
+    private static boolean anyStartsWith(List<String> values, String lowerPrefix) {
+        for (String value : values) {
+            if (startsWithIgnoreCase(value, lowerPrefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -355,39 +438,62 @@ public class TptoCommand {
     }
 
     /**
-     * 拆分 addserver 的 greedy 参数（纯函数）：地址词、英文标识词、剩余展示文本。
-     * 展示名缺省为 null；缺地址或缺标识返回 null。
+     * 拆分 display 的 greedy 参数：第一个词是地址，剩余部分是展示名（可含空格）。
+     * 没有展示名时 displayName 为 null（清除展示名）；缺地址返回 null。
      */
-    static AddArgs parseAddArgs(String raw) {
+    static DisplayArgs parseDisplayArgs(String raw) {
         if (raw == null) {
             return null;
         }
-        int i = 0;
-        int n = raw.length();
-        while (i < n && isWhitespace(raw.charAt(i))) i++;
-        int addressStart = i;
-        while (i < n && !isWhitespace(raw.charAt(i))) i++;
-        if (i == addressStart) {
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
             return null;
         }
-        String address = raw.substring(addressStart, i);
-        while (i < n && isWhitespace(raw.charAt(i))) i++;
-        int idStart = i;
-        while (i < n && !isWhitespace(raw.charAt(i))) i++;
-        if (i == idStart) {
+        int split = 0;
+        while (split < trimmed.length() && !isWhitespace(trimmed.charAt(split))) {
+            split++;
+        }
+        String address = trimmed.substring(0, split);
+        String display = trimmed.substring(split).trim();
+        return new DisplayArgs(address, display.isEmpty() ? null : display);
+    }
+
+    /**
+     * 拆分 alias/unalias 的 greedy 参数：最后一个词是标识，前面全部是目标。
+     * 目标可含空格（展示名）；缺目标或缺标识返回 null。
+     */
+    static AliasArgs parseAliasArgs(String raw) {
+        if (raw == null) {
             return null;
         }
-        String id = raw.substring(idStart, i);
-        String display = raw.substring(i).trim();
-        return new AddArgs(address, id, display.isEmpty() ? null : display);
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        int split = trimmed.length() - 1;
+        while (split >= 0 && !isWhitespace(trimmed.charAt(split))) {
+            split--;
+        }
+        if (split < 0) {
+            return null;
+        }
+        String target = trimmed.substring(0, split).trim();
+        String alias = trimmed.substring(split + 1).trim();
+        if (target.isEmpty() || alias.isEmpty()) {
+            return null;
+        }
+        return new AliasArgs(target, alias);
     }
 
     private static boolean isWhitespace(char c) {
         return c == ' ' || c == '\t';
     }
 
-    /** addserver 参数拆分结果；displayName 为 null 表示省略（展示回退标识） */
-    record AddArgs(String address, String id, String displayName) {}
+    /** display 参数拆分结果；displayName 为 null 表示清除 */
+    record DisplayArgs(String address, String displayName) {}
+
+    /** alias/unalias 参数拆分结果 */
+    record AliasArgs(String target, String alias) {}
 
     // ===== 聊天点击组件（跨版本分界：1.21.5 起 ClickEvent/HoverEvent 改为 record 式） =====
 

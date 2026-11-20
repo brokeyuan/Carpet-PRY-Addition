@@ -1058,10 +1058,10 @@ The lobby no longer auto-starts when the minimum player count is met: a player w
 
 ```
 /tpto
-/tpto <server>
+/tpto <address|displayName|alias>
 ```
 
-With no arguments, lists all configured servers in add order; names are clickable to transfer, hover shows the target address and port.
+With no arguments, lists all configured servers in add order; clicking a display name transfers directly, with the address and aliases in the tooltip.
 
 #### Permission
 
@@ -1071,15 +1071,21 @@ Available to all players (while the rule is on).
 
 | Argument | Type | Description |
 |----------|------|-------------|
-| `server` | text | Server id or display name; bare Chinese and display names with spaces work as-is, optionally wrapped in a matched pair of quotes |
+| `server` | text | Address, display name or alias; bare Chinese and display names with spaces work as-is, optionally wrapped in a matched pair of quotes. Tab completion matches address, display name, aliases and pinyin, and inserts the display name (or the address when no display name is set) |
+
+#### Completion
+
+- Matches the address, display name, aliases, and the display name's pinyin (full pinyin, initials, and any syllable start)
+- Example: display name `创造` with aliases `cz` and `creative`; `cz`, `chu`, `chuangzao`, `creat` and `creative` all complete to `创造`
+- When several servers match, every candidate is listed; nothing is selected automatically
 
 #### Behavior
 
 - Transfer uses the vanilla transfer protocol: the server sends the target address to the executing player only; the client disconnects and connects to the target directly, no proxy and no client mod
 - Never transfers anyone but the executor; console / RCON cannot transfer
-- Resolved by id or display name (case-insensitive); failures list the available servers
+- Resolution order: exact address → alias → display name (case-insensitive); failures list the available servers
 - **The target server must set `accepts-transfers=true` in `server.properties`**, otherwise the connection is kicked with `transfers_disabled`
-- Tab completion matches id or display name prefixes (case-insensitive) and inserts the id, with the display name as tooltip
+- List clicks run `/tpto <displayName>`; without a display name they run `/tpto <address:port>`, so internal ids are never exposed
 
 ### /tptoset - Server Management
 
@@ -1089,8 +1095,11 @@ Available to all players (while the rule is on).
 
 ```
 /tptoset
-/tptoset addserver <address:port> <id> [displayName]
-/tptoset removeserver <server>
+/tptoset addserver <address:port>
+/tptoset display <address:port> [displayName]
+/tptoset alias <displayName|address:port|alias> <alias>
+/tptoset unalias <displayName|address:port|alias> <alias>
+/tptoset removeserver <address|displayName|alias>
 /tptoset reload
 ```
 
@@ -1102,44 +1111,55 @@ Admins (permission level 4). While the rule is off the whole tree is hidden; com
 
 | Subcommand | Description |
 |------------|-------------|
-| `/tptoset` | Shows configured servers (id, display name, address:port), each row with a clickable `[remove]` |
-| `/tptoset addserver <address:port> <id> [displayName]` | Adds a server (one address per server); `address:port` is written bare, accepting domains, IPv4, `[IPv6]:port` and localhost; `id` is a unique ASCII id (letters/digits/`_-.+`); displayName falls back to the id and may contain Chinese and spaces. Rejected when id or display name collides with an existing record ignoring case; to change an address, removeserver then addserver |
-| `/tptoset removeserver <server>` | Removes the whole record (by unique id or display name) |
+| `/tptoset` | Shows configured servers (display name, address, aliases), each row with a clickable `[remove]` |
+| `/tptoset addserver <address:port>` | Registers an address only (address is the primary key; duplicates are rejected); accepts domains, IPv4, `[IPv6]:port` and localhost |
+| `/tptoset display <address:port> [displayName]` | Sets the display name; omitting it clears the name and falls back to the address. Display names may contain Chinese and spaces, 1-64 characters, unique ignoring case |
+| `/tptoset alias <displayName\|address:port\|alias> <alias>` | Adds an alias to the target server; repeatable, so one server may have many aliases. Aliases use ASCII `[0-9A-Za-z_.+-]`, are globally unique ignoring case, and may not collide with display names or addresses |
+| `/tptoset unalias <displayName\|address:port\|alias> <alias>` | Removes one alias without deleting the server |
+| `/tptoset removeserver <address\|displayName\|alias>` | Removes the whole server (address, display name and all aliases) |
 | `/tptoset reload` | Re-reads the config (no restart needed after hand edits); on failure the current list is kept and writes pause until a successful reload |
 
 #### Config file
 
-`config/carpet-pry-addition/tpto.json` (follows the server, not the world). Data version 3: one record per address and port; v1 (single host) and v2 (multi-line) files are flattened on load — v2 keeps the entry named by defaultLine (or the first valid one), other entries and playerLines are not imported, and the original file is backed up as `tpto.json.pre-v3-<timestamp>-<n>.bak` before the first write.
+`config/carpet-pry-addition/tpto.json` (follows the server, not the world). Data version 4: the address is the primary key, `displayName` is optional and `aliases` may be multiple.
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "data": {
-    "servers": {
-      "sc": {
-        "host": "survival.example.com",
+    "servers": [
+      {
+        "host": "cz.example.com",
         "port": 25565,
-        "displayName": "生存服"
+        "displayName": "创造",
+        "aliases": ["cz", "creative"]
       }
-    }
+    ]
   }
 }
 ```
 
-Hand edits must obey: `servers` must exist and be an object; `host` a string and `port` an integer 1-65535; ids/display names must not conflict (case-insensitive); legacy `lines`/`defaultLine`/`playerLines` in a v3 file or a newer format are rejected and writes pause until a successful reload after fixing.
+Migration: a v3 English key becomes an alias and `displayName` is preserved; multiple old records for the same address are merged with their aliases unioned, and differing non-empty display names reject the load. v1/v2 files are first flattened to a single address as before, then migrated the same way. The original file is backed up as `tpto.json.pre-v4-<timestamp>-<n>.bak` before the first write.
+
+Hand edits must obey: `servers` must exist and be an array; `host` a string and `port` an integer 1-65535; `displayName` an optional string; `aliases` an optional string array; addresses, display names and aliases must not duplicate or collide ignoring case. Legacy `lines`/`defaultLine`/`playerLines` in a v4 file or a newer format are rejected and writes pause until a successful reload after fixing.
 
 #### Examples
 
 ```
 /tpto                                         # list servers, click to transfer
-/tpto sc                                      # by id (or the display name)
+/tpto 创造                                     # by display name
+/tpto chu                                      # pinyin prefix completes to 创造
+/tpto creat                                    # English alias prefix completes to 创造
 /tptoset                                      # view configured servers
-/tptoset addserver survival.example.com:25565 sc 生存服
-/tpto sc                                      # one address per server, direct transfer
-/tptoset removeserver sc                      # remove a server
+/tptoset addserver cz.example.com:25565
+/tptoset display cz.example.com:25565 创造
+/tptoset alias 创造 creative                   # English full name
+/tptoset alias 创造 creat                      # English abbreviation
+/tptoset alias 创造 cz                         # optional; pinyin already generates cz
+/tptoset unalias 创造 creat                    # remove one alias
+/tptoset removeserver 创造                     # remove the whole server
 /tptoset reload                               # re-read after hand edits
 ```
-
 
 ---
 

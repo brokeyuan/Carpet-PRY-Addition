@@ -127,7 +127,7 @@
 
 ### 服务器管理
 
-- `serverTransfer`：`/tpto` 点击列表即以本人身份转移到其他服务器（一服一地址）；`/tptoset` 管理服务器列表；目标服需开启 `accepts-transfers=true`
+- `serverTransfer`：`/tpto` 支持地址、展示名、标识与拼音前缀补全，点击展示名即以本人身份转移；`/tptoset` 以地址为主键，`display` 设展示名、`alias`/`unalias` 管理多个标识；目标服需开启 `accepts-transfers=true`
 
 ## 致谢
 
@@ -137,4 +137,5 @@
 - **白日做梦（sleepingDuringTheDay）** — 参考 [plusls-carpet-addition](https://github.com/Nyan-Work/plusls-carpet-addition) (PCA)
 - **Unicode 参数支持（unicodeArgumentsSupport）** — 移植自 [YetAnotherCarpetAddition](https://github.com/hotpad100c/yetanothercarpetaddition) (YACA)
 - 感谢 [Liuyue_awa](https://github.com/liuyuexiaoyu1) 及其项目 [Carpet-Igny-Addition](https://github.com/liuyuexiaoyu1/Carpet-Igny-Addition)
+- **跨服传送拼音补全** — 使用 [pinyin4j](https://github.com/belerweb/pinyin4j)（BSD 许可）
 - 基于 [fabric-carpet](https://github.com/gnembon/fabric-carpet) 构建

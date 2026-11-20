@@ -973,10 +973,10 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 
 ```
 /tpto
-/tpto <server>
+/tpto <地址|展示名|标识>
 ```
 
-无参数时列出全部可转移服务器（按添加顺序）；名称可点击传送，悬停显示目标地址与端口。
+无参数时列出全部可转移服务器（按添加顺序）；点击展示名直接传送，悬停显示地址与标识。
 
 #### 权限
 
@@ -986,15 +986,21 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
-| `server` | 文本 | 服务器英文标识或展示名；裸中文、含空格展示名直接可用，也可用成对引号包围整个名称 |
+| `server` | 文本 | 地址、展示名或标识；展示名可含中文与空格，裸写即可，也可用成对引号包围整个名称。Tab 补全匹配地址、展示名、标识和拼音前缀，插入展示名（无展示名时插入地址） |
+
+#### 补全
+
+- 匹配来源：地址、展示名、标识，以及展示名的拼音（全拼、首字母、任意音节起点）
+- 例如展示名 `创造`、标识 `cz` 和 `creative`：输入 `cz`、`chu`、`chuangzao`、`creat`、`creative` 都能补全到 `创造`
+- 多个服务器命中时列出全部候选，不会自动选择
 
 #### 行为
 
 - 传送走原版 transfer 协议：服务端向执行玩家本人下发目标地址，客户端断开并直接连入目标服；无需代理端与客户端模组
 - 命令永远只转移执行者本人，不能指定他人；控制台 / RCON 等非玩家来源不可执行
-- 按标识或展示名定位（忽略大小写），未找到时失败并列出可用项
+- 解析顺序：精确地址 → 标识 → 展示名（忽略大小写）；未找到时失败并列出可用项
 - **目标服必须在 `server.properties` 开启 `accepts-transfers=true`**，否则转移连接会被目标服以 `transfers_disabled` 踢出
-- 补全按标识或展示名前缀匹配（忽略大小写），插入英文标识，悬停显示展示名
+- 列表点击执行 `/tpto <展示名>`；无展示名时执行 `/tpto <地址:端口>`，不再暴露内部标识
 
 ### /tptoset - 服务器管理
 
@@ -1004,8 +1010,11 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 
 ```
 /tptoset
-/tptoset addserver <地址:端口> <标识> [展示名]
-/tptoset removeserver <服务器>
+/tptoset addserver <地址:端口>
+/tptoset display <地址:端口> [展示名]
+/tptoset alias <展示名|地址:端口|标识> <标识>
+/tptoset unalias <展示名|地址:端口|标识> <标识>
+/tptoset removeserver <地址|展示名|标识>
 /tptoset reload
 ```
 
@@ -1017,41 +1026,53 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 
 | 子命令 | 说明 |
 |--------|------|
-| `/tptoset` | 展示已配置服务器（标识、展示名、地址:端口），每行 `[删除]` 可点击 |
-| `/tptoset addserver <地址:端口> <标识> [展示名]` | 添加服务器（一服一地址）；`地址:端口` 裸写，支持域名、IPv4、`[IPv6]:端口`、localhost；`标识` 为唯一英文标识（字母/数字/`_-.+`）；展示名省略时用标识，可含中文与空格。标识或展示名与现有记录忽略大小写重名时拒绝；修改地址须先 removeserver 再 addserver |
-| `/tptoset removeserver <服务器>` | 删除整条记录（按唯一标识或展示名） |
+| `/tptoset` | 展示已配置服务器（展示名、地址、标识），每行 `[删除]` 可点击 |
+| `/tptoset addserver <地址:端口>` | 只登记地址（地址是主键，重复地址拒绝）；支持域名、IPv4、`[IPv6]:端口`、localhost |
+| `/tptoset display <地址:端口> [展示名]` | 设置展示名；省略展示名时清除，回退显示地址。展示名可含中文与空格，1–64 字符，忽略大小写全局唯一 |
+| `/tptoset alias <展示名\|地址:端口\|标识> <标识>` | 给目标服务器添加标识；可重复调用，一台服务器可有多个标识。标识限定 ASCII `[0-9A-Za-z_.+-]`，忽略大小写全局唯一，且不能与其他展示名或地址冲突 |
+| `/tptoset unalias <展示名\|地址:端口\|标识> <标识>` | 删除单个标识；不删除服务器 |
+| `/tptoset removeserver <地址\|展示名\|标识>` | 删除整台服务器（地址、展示名、全部标识一起删） |
 | `/tptoset reload` | 从盘重读配置（手改 tpto.json 后无需重启）；失败保留当前列表并暂停写入，修复后 reload 恢复 |
 
 #### 配置文件
 
-`config/carpet-pry-addition/tpto.json`（跟随服务器，不随存档迁移）。数据版本 3，一条记录对应一个地址和端口；v1（单 host）与 v2（多线路）首次加载自动扁平化：v2 取 defaultLine 指向的入口（不可用取首条有效入口），其余入口与 playerLines 不导入，首次回写前自动备份原文件为 `tpto.json.pre-v3-<时间戳>-<序号>.bak`。
+`config/carpet-pry-addition/tpto.json`（跟随服务器，不随存档迁移）。数据版本 4：地址是主键，`displayName` 可选，`aliases` 可多个。
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "data": {
-    "servers": {
-      "sc": {
-        "host": "survival.example.com",
+    "servers": [
+      {
+        "host": "cz.example.com",
         "port": 25565,
-        "displayName": "生存服"
+        "displayName": "创造",
+        "aliases": ["cz", "creative"]
       }
-    }
+    ]
   }
 }
 ```
 
-手改文件须遵守：servers 必须存在且为对象；host 为字符串、port 为 1–65535 的整数；标识/展示名不得互相冲突（忽略大小写）；混入 lines/defaultLine/playerLines 或版本超前时拒绝加载并暂停写入，直到修复后 reload 成功。
+迁移规则：v3 的英文 key 自动成为标识，`displayName` 原样保留；同一地址的多条旧记录合并，标识取并集，若两条都有非空且不同的展示名则拒绝加载。v1/v2 先按原规则扁平化为单地址，再执行同样的迁移。首次回写前自动备份原文件为 `tpto.json.pre-v4-<时间戳>-<序号>.bak`。
+
+手改文件须遵守：`servers` 必须存在且为数组；`host` 为字符串、`port` 为 1–65535 的整数；`displayName` 可选字符串；`aliases` 可选字符串数组；地址、展示名、标识均不得重复或互相冲突（忽略大小写）；混入 `lines`/`defaultLine`/`playerLines` 或版本超前时拒绝加载并暂停写入，直到修复后 reload 成功。
 
 #### 使用示例
 
 ```
 /tpto                                         # 列出服务器，点击传送
-/tpto sc                                      # 按标识传送（也可写展示名「生存服」）
+/tpto 创造                                     # 按展示名传送
+/tpto chu                                      # 拼音前缀补全到「创造」
+/tpto creat                                    # 英文标识前缀补全到「创造」
 /tptoset                                      # 查看已配置服务器
-/tptoset addserver survival.example.com:25565 sc 生存服
-/tpto sc                                      # 一服一地址，直接转移
-/tptoset removeserver sc                      # 删除服务器
+/tptoset addserver cz.example.com:25565
+/tptoset display cz.example.com:25565 创造
+/tptoset alias 创造 creative                   # 英文全名
+/tptoset alias 创造 creat                      # 英文缩写
+/tptoset alias 创造 cz                         # 可选；拼音已自动生成 cz
+/tptoset unalias 创造 creat                    # 删除单个标识
+/tptoset removeserver 创造                     # 删除整台服务器
 /tptoset reload                               # 手改 tpto.json 后重读
 ```
 

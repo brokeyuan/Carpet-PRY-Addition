@@ -127,7 +127,7 @@ Server features are off by default. The client-side `ridingPlayersClientInteract
 
 ### Server Management
 
-- `serverTransfer`: `/tpto` lists servers and transfers you as yourself when clicked (one address per server); `/tptoset` manages the server list; the target server needs `accepts-transfers=true`
+- `serverTransfer`: `/tpto` completes addresses, display names, aliases and pinyin prefixes, and clicking a display name transfers you as yourself; `/tptoset` is address-keyed, with `display` for the display name and `alias`/`unalias` for multiple aliases; the target server needs `accepts-transfers=true`
 
 ## Credits
 
@@ -137,4 +137,5 @@ Server features are off by default. The client-side `ridingPlayersClientInteract
 - **Daydreaming (sleepingDuringTheDay)** — referenced from [plusls-carpet-addition](https://github.com/Nyan-Work/plusls-carpet-addition) (PCA)
 - **Unicode Argument Support (unicodeArgumentsSupport)** — ported from [YetAnotherCarpetAddition](https://github.com/hotpad100c/yetanothercarpetaddition) (YACA)
 - Thanks to [Liuyue_awa](https://github.com/liuyuexiaoyu1) and [Carpet-Igny-Addition](https://github.com/liuyuexiaoyu1/Carpet-Igny-Addition)
+- **Cross-server pinyin completion** — uses [pinyin4j](https://github.com/belerweb/pinyin4j) (BSD)
 - Built on top of [fabric-carpet](https://github.com/gnembon/fabric-carpet)

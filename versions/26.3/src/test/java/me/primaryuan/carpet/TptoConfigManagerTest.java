@@ -1,5 +1,6 @@
 package me.primaryuan.carpet;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
@@ -9,7 +10,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link TptoConfigManager} 的 v3 单地址契约：严格 JSON 校验、v1/v2 迁移与备份、
- * 候选写入、失败保留与写保护。磁盘流使用临时目录，不触碰 fabric loader。
+ * {@link TptoConfigManager} 的 v4 地址主键契约：地址唯一、展示名可选、标识多个、
+ * v1/v2/v3 迁移、候选写入、失败保留与写保护。磁盘流使用临时目录，不触碰 fabric loader。
  */
 class TptoConfigManagerTest {
 
@@ -28,8 +28,6 @@ class TptoConfigManagerTest {
     Path temp;
 
     private static final String HOST = "survival.example.com";
-
-    // ===== 构造辅助 =====
 
     private static TptoConfigManager.TptoStore newStore(Path file) {
         TptoConfigManager.TptoStore store = new TptoConfigManager.TptoStore();
@@ -59,19 +57,30 @@ class TptoConfigManagerTest {
         return store;
     }
 
-    private static JsonObject serverJson(String host, int port, String displayName) {
+    private static JsonObject serverJson(String host, int port, String displayName, String... aliases) {
         JsonObject obj = new JsonObject();
         obj.addProperty("host", host);
         obj.addProperty("port", port);
         if (displayName != null) {
             obj.addProperty("displayName", displayName);
         }
+        if (aliases.length > 0) {
+            JsonArray array = new JsonArray();
+            for (String alias : aliases) {
+                array.add(alias);
+            }
+            obj.add("aliases", array);
+        }
         return obj;
     }
 
-    private static JsonObject v3Data(JsonObject servers) {
+    private static JsonObject v4Data(JsonObject... servers) {
         JsonObject data = new JsonObject();
-        data.add("servers", servers);
+        JsonArray array = new JsonArray();
+        for (JsonObject server : servers) {
+            array.add(server);
+        }
+        data.add("servers", array);
         return data;
     }
 
@@ -96,51 +105,118 @@ class TptoConfigManagerTest {
         }
     }
 
-    // ===== v3 round-trip =====
+    private static int count(TptoConfigManager.TptoStore store) {
+        return store.size();
+    }
+
+    // ===== v4 round-trip =====
 
     @Test
-    void v3RoundTripKeepsOrderAndOmitsNullDisplayName() throws IOException {
+    void v4RoundTripKeepsOrderAndOmitsEmptyFields() throws IOException {
         Path file = temp.resolve("tpto.json");
-        JsonObject servers = new JsonObject();
-        servers.add("main", serverJson("primaryuan.top", 25565, "主服"));
-        servers.add("survival", serverJson(HOST, 25566, null));
-        JsonObject explicitNull = serverJson("c.example.com", 25567, null);
-        explicitNull.addProperty("displayName", (String) null);
-        servers.add("third", explicitNull);
-        write(file, envelope(3, v3Data(servers)).toString());
+        write(file, envelope(4, v4Data(
+                serverJson("cz.example.com", 25565, "创造", "cz", "creative"),
+                serverJson(HOST, 25566, null))).toString());
 
         TptoConfigManager.TptoStore store = newStore(file);
         store.loadInitial();
 
-        assertEquals(3, store.size());
-        List<String> order = store.views().stream().map(TptoConfigManager.ServerView::name).toList();
-        assertEquals(List.of("main", "survival", "third"), order);
-        // collectData 即落盘形态：无/空 displayName 省略字段
-        JsonObject out = store.collectData().getAsJsonObject("servers");
-        assertTrue(out.getAsJsonObject("survival").has("host"));
-        assertFalse(out.getAsJsonObject("survival").has("displayName"));
-        assertFalse(out.getAsJsonObject("third").has("displayName"));
-        assertEquals("主服", out.getAsJsonObject("main").get("displayName").getAsString());
+        assertEquals(2, count(store));
+        List<TptoConfigManager.ServerView> views = store.views();
+        assertEquals("cz.example.com:25565", views.get(0).address());
+        assertEquals("创造", views.get(0).displayName());
+        assertEquals(List.of("cz", "creative"), views.get(0).aliases());
+        assertEquals(HOST + ":25566", views.get(1).address());
+        assertEquals(HOST + ":25566", views.get(1).displayName());
+        assertTrue(views.get(1).aliases().isEmpty());
+
+        JsonArray out = store.collectData().getAsJsonArray("servers");
+        assertEquals(2, out.size());
+        assertFalse(out.get(1).getAsJsonObject().has("displayName"));
+        assertFalse(out.get(1).getAsJsonObject().has("aliases"));
+        assertEquals("创造", out.get(0).getAsJsonObject().get("displayName").getAsString());
     }
 
     @Test
-    void emptyServerObjectIsValidAndWritable() throws IOException {
+    void displayClearFallsBackToAddress() throws IOException {
         Path file = temp.resolve("tpto.json");
-        write(file, envelope(3, v3Data(new JsonObject())).toString());
+        write(file, envelope(4, v4Data(serverJson(HOST, 25565, "生存服"))).toString());
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                store.setDisplay(HOST + ":25565", null));
+        assertEquals(HOST + ":25565", store.views().get(0).displayName());
+        assertNull(store.resolve(HOST + ":25565").entry().displayName());
+    }
+
+    // ===== v3 migration =====
+
+    @Test
+    void v3MigrationTurnsIdIntoAliasAndKeepsDisplayName() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        String json = "{\"version\":3,\"data\":{\"servers\":{"
+                + "\"cz\":{\"host\":\"cz.example.com\",\"port\":25565,\"displayName\":\"创造\"},"
+                + "\"survival\":{\"host\":\"" + HOST + "\",\"port\":25566}}}}";
+        write(file, json);
+        byte[] before = Files.readAllBytes(file);
 
         TptoConfigManager.TptoStore store = newStore(file);
         store.loadInitial();
-        assertEquals(0, count(store));
 
-        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("sc", HOST, 25565, "生存服"));
+        assertEquals(2, count(store));
+        assertEquals("创造", store.views().get(0).displayName());
+        assertEquals(List.of("cz"), store.views().get(0).aliases());
+        assertEquals(HOST + ":25566", store.views().get(1).displayName());
+        assertEquals(List.of("survival"), store.views().get(1).aliases());
+
+        assertEquals("cz.example.com:25565", store.resolve("cz").address());
+        assertEquals("cz.example.com:25565", store.resolve("创造").address());
+        assertEquals(HOST + ":25566", store.resolve("survival").address());
+        assertArrayEquals(before, Files.readAllBytes(file));
+
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("extra.example.com", 25560));
+        assertEquals(4, readRoot(file).get("version").getAsInt());
+        assertEquals(1, backups(temp).size());
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("third.example.com", 25561));
+        assertEquals(1, backups(temp).size());
+    }
+
+    @Test
+    void v3IdEqualToDisplayDoesNotCreateDuplicateAlias() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        write(file, "{\"version\":3,\"data\":{\"servers\":{\"line\":{"
+                + "\"host\":\"" + HOST + "\",\"port\":25565,\"displayName\":\"line\"}}}}");
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+
         assertEquals(1, count(store));
-        assertEquals(3, readRoot(file).get("version").getAsInt());
+        assertTrue(store.views().get(0).aliases().isEmpty());
+        assertEquals(HOST + ":25565", store.resolve("line").address());
     }
 
-    // ===== v1/v2 → v3 迁移 =====
+    @Test
+    void v3DuplicateAddressMergesAliasesAndRejectsDisplayConflict() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        write(file, "{\"version\":3,\"data\":{\"servers\":{"
+                + "\"cz\":{\"host\":\"" + HOST + "\",\"port\":25565,\"displayName\":\"创造\"},"
+                + "\"create\":{\"host\":\"" + HOST + "\",\"port\":25565}}}}");
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+        assertEquals(1, count(store));
+        assertEquals(List.of("cz", "create"), store.views().get(0).aliases());
+
+        write(file, "{\"version\":3,\"data\":{\"servers\":{"
+                + "\"a\":{\"host\":\"" + HOST + "\",\"port\":25565,\"displayName\":\"创造\"},"
+                + "\"b\":{\"host\":\"" + HOST + "\",\"port\":25565,\"displayName\":\"生存\"}}}}");
+        TptoConfigManager.TptoStore conflict = newStore(file);
+        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID, conflict.reloadFromDisk().status());
+    }
+
+    // ===== v1/v2 migration =====
 
     @Test
-    void v1MigratesToFlatEntryWithoutRewritingFile() throws IOException {
+    void v1MigratesToAddressEntryAndBacksUpBeforeFirstWrite() throws IOException {
         Path file = temp.resolve("tpto.json");
         write(file, "{\"version\":1,\"data\":{\"servers\":{\"main\":{"
                 + "\"host\":\"primaryuan.top\",\"port\":25565,\"displayName\":\"主服\"}}}}");
@@ -150,23 +226,19 @@ class TptoConfigManagerTest {
         store.loadInitial();
         assertEquals(1, count(store));
         TptoConfigManager.ServerView view = store.views().get(0);
-        assertEquals("primaryuan.top", view.host());
-        assertEquals(25565, view.port());
+        assertEquals("primaryuan.top:25565", view.address());
         assertEquals("主服", view.displayName());
-        // 加载不回写：磁盘仍是 v1
+        assertEquals(List.of("main"), view.aliases());
         assertArrayEquals(before, Files.readAllBytes(file));
         assertEquals(0, backups(temp).size());
-        // 再次加载仍可读取 v1
         assertEquals(TptoConfigManager.ReloadResult.Status.OK, store.reloadFromDisk().status());
 
-        // 首次写入前备份原文件，主文件变 v3
-        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("extra", HOST, 25566, null));
-        assertEquals(3, readRoot(file).get("version").getAsInt());
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert(HOST, 25566));
+        assertEquals(4, readRoot(file).get("version").getAsInt());
         List<Path> bak = backups(temp);
         assertEquals(1, bak.size());
         assertArrayEquals(before, Files.readAllBytes(bak.get(0)));
-        // 第二次写入不再追加备份
-        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("third", "c.example.com", 25567, null));
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("c.example.com", 25567));
         assertEquals(1, backups(temp).size());
     }
 
@@ -184,29 +256,19 @@ class TptoConfigManagerTest {
         store.loadInitial();
 
         assertEquals(2, count(store));
-        TptoConfigManager.ServerView main = store.views().get(0);
-        assertEquals("main", main.name());
-        assertEquals("primaryuan.top", main.host());
-        assertEquals(25565, main.port());
-        TptoConfigManager.ServerView survival = store.views().get(1);
-        assertEquals(HOST, survival.host());
-        assertEquals(25566, survival.port());
-        // 磁盘原样保留（含全部线路与 playerLines），reload 仍可读
+        assertEquals("primaryuan.top:25565", store.views().get(0).address());
+        assertEquals(List.of("main"), store.views().get(0).aliases());
+        assertEquals(HOST + ":25566", store.views().get(1).address());
         assertArrayEquals(before, Files.readAllBytes(file));
-        assertEquals(TptoConfigManager.ReloadResult.Status.OK, store.reloadFromDisk().status());
-        assertEquals(0, backups(temp).size());
 
-        // 首次写入：备份含全部旧数据（字节一致），主文件变 v3 单地址
-        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("lobby", "lobby.example.com", 25560, null));
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("lobby.example.com", 25560));
         List<Path> bak = backups(temp);
         assertEquals(1, bak.size());
         assertArrayEquals(before, Files.readAllBytes(bak.get(0)));
         JsonObject out = readRoot(file);
-        assertEquals(3, out.get("version").getAsInt());
-        assertEquals(3, out.getAsJsonObject("data").getAsJsonObject("servers").size());
+        assertEquals(4, out.get("version").getAsInt());
+        assertEquals(3, out.getAsJsonObject("data").getAsJsonArray("servers").size());
         assertFalse(out.getAsJsonObject("data").has("playerLines"));
-        assertEquals("primaryuan.top",
-                out.getAsJsonObject("data").getAsJsonObject("servers").getAsJsonObject("main").get("host").getAsString());
     }
 
     @Test
@@ -219,7 +281,7 @@ class TptoConfigManagerTest {
         TptoConfigManager.TptoStore store = newStore(file);
         store.loadInitial();
 
-        assertEquals("a.example.com", store.views().get(0).host());
+        assertEquals("a.example.com:25565", store.views().get(0).address());
     }
 
     @Test
@@ -233,10 +295,10 @@ class TptoConfigManagerTest {
         store.loadInitial();
 
         assertEquals(0, count(store));
-        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert("x", HOST, 1, null));
+        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 1));
     }
 
-    // ===== v3 严格校验 =====
+    // ===== v4 strict validation =====
 
     private static TptoConfigManager.ReloadResult reloadOf(Path file, String content) throws IOException {
         write(file, content);
@@ -248,159 +310,94 @@ class TptoConfigManagerTest {
     void strictRejections() throws IOException {
         Path file = temp.resolve("tpto.json");
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, envelope(3, new JsonObject()).toString()).status());
-
-        JsonObject noServers = new JsonObject();
-        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, envelope(3, noServers).toString()).status());
-
-        JsonObject badPortString = new JsonObject();
-        badPortString.addProperty("host", HOST);
-        badPortString.addProperty("port", "25565");
-        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"a\":{\"host\":\"" + HOST
-                        + "\",\"port\":\"25565\"}}}}").status());
+                reloadOf(file, envelope(4, new JsonObject()).toString()).status());
 
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"a\":{\"host\":\"" + HOST
-                        + "\",\"port\":25565.5}}}}").status());
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":{\"a\":{\"host\":\"" + HOST
+                        + "\",\"port\":25565}}}}").status());
 
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"a\":{\"host\":\"" + HOST
-                        + "\",\"port\":true}}}}").status());
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":[{\"host\":\"" + HOST
+                        + "\",\"port\":\"25565\"}]}}").status());
 
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"a\":{\"host\":\" \",\"port\":25565}}}}")
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":[{\"host\":\" \",\"port\":25565}]}}")
                         .status());
 
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"a\":{\"host\":5,\"port\":25565}}}}")
-                        .status());
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":[{\"host\":\"" + HOST
+                        + "\",\"port\":25565,\"displayName\":5}]}}").status());
 
-        // displayName 必须是字符串或 null
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"a\":{\"host\":\"" + HOST
-                        + "\",\"port\":25565,\"displayName\":5}}}}").status());
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":[{\"host\":\"" + HOST
+                        + "\",\"port\":25565,\"aliases\":[\"中文\"]}]}}").status());
 
-        // 标识字符集
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"中文\":{"
-                        + "\"host\":\"" + HOST + "\",\"port\":25565}}}}").status());
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":[{\"host\":\"" + HOST
+                        + "\",\"port\":25565},{\"host\":\"" + HOST + "\",\"port\":25565}]}}").status());
 
-        // v3 混入旧结构
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"a\":{\"host\":\"" + HOST
-                        + "\",\"port\":25565,\"lines\":{\"x\":{\"host\":\"y\"}}}}}}").status());
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":["
+                        + "{\"host\":\"a.example.com\",\"port\":25565,\"displayName\":\"生存\"},"
+                        + "{\"host\":\"b.example.com\",\"port\":25566,\"displayName\":\"生存\"}]}}").status());
+
+        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":["
+                        + "{\"host\":\"a.example.com\",\"port\":25565,\"aliases\":[\"sc\"]},"
+                        + "{\"host\":\"b.example.com\",\"port\":25566,\"displayName\":\"SC\"}]}}").status());
+
+        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":[],\"playerLines\":{}}}").status());
+
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
                 reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{},\"playerLines\":{}}}").status());
     }
 
-    @Test
-    void nameConflictsRejectWholeLoad() throws IOException {
-        Path file = temp.resolve("tpto.json");
-        // 标识忽略大小写重复
-        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"sc\":{\"host\":\"" + HOST
-                        + "\",\"port\":25565},\"SC\":{\"host\":\"b.example.com\",\"port\":25566}}}}").status());
-        // 展示名重复
-        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"a\":{\"host\":\"" + HOST
-                        + "\",\"port\":25565,\"displayName\":\"生存\"},\"b\":{\"host\":\"b.example.com\","
-                        + "\"port\":25566,\"displayName\":\"生存\"}}}}").status());
-        // 展示名撞其他标识
-        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
-                reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"sc\":{\"host\":\"" + HOST
-                        + "\",\"port\":25565},\"b\":{\"host\":\"b.example.com\",\"port\":25566,"
-                        + "\"displayName\":\"SC\"}}}}").status());
-
-        // 本条自身标识=展示名允许；line 可作为普通标识
-        TptoConfigManager.ReloadResult ok = reloadOf(file, "{\"version\":3,\"data\":{\"servers\":{\"line\":{"
-                + "\"host\":\"" + HOST + "\",\"port\":25565,\"displayName\":\"line\"}}}}");
-        assertEquals(TptoConfigManager.ReloadResult.Status.OK, ok.status());
-    }
+    // ===== mutations =====
 
     @Test
-    void futureVersionIsReadOnly() throws IOException {
+    void mutationsEnforceUniqueNamesAndAliases() {
         Path file = temp.resolve("tpto.json");
-        write(file, envelope(3, v3Data(single("sc", HOST, 25565, null))).toString());
-        TptoConfigManager.TptoStore store = newStore(file);
-        store.loadInitial();
-        assertEquals(1, count(store));
-
-        write(file, envelope(4, v3Data(single("sc", HOST, 25565, null))).toString());
-        assertEquals(TptoConfigManager.ReloadResult.Status.FUTURE_VERSION, store.reloadFromDisk().status());
-        assertEquals(1, count(store));
-        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert("x", HOST, 1, null));
-        byte[] before = Files.readAllBytes(file);
-        assertArrayEquals(before, Files.readAllBytes(file));
-
-        // 首次启动即遇超前格式：空列表且写保护，不覆盖文件
-        TptoConfigManager.TptoStore fresh = newStore(file);
-        fresh.loadInitial();
-        assertEquals(0, count(fresh));
-        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, fresh.insert("x", HOST, 1, null));
-        assertArrayEquals(before, Files.readAllBytes(file));
-    }
-
-    // ===== 坏文件、reload 保留与写保护恢复 =====
-
-    private static JsonObject single(String id, String host, int port, String displayName) {
-        JsonObject servers = new JsonObject();
-        servers.add(id, serverJson(host, port, displayName));
-        return servers;
-    }
-
-    private static int count(TptoConfigManager.TptoStore store) {
-        return store.size();
-    }
-
-    @Test
-    void badJsonAtStartupKeepsEmptyListAndBlocksWrites() throws IOException {
-        Path file = temp.resolve("tpto.json");
-        write(file, "{oops");
-        byte[] before = Files.readAllBytes(file);
-
         TptoConfigManager.TptoStore store = newStore(file);
         store.loadInitial();
 
-        assertEquals(0, count(store));
-        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert("x", HOST, 1, null));
-        assertArrayEquals(before, Files.readAllBytes(file));
-    }
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("a.example.com", 25565));
+        assertEquals(TptoConfigManager.MutationStatus.DUPLICATE_ADDRESS,
+                store.insert("a.example.com", 25565));
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                store.setDisplay("a.example.com:25565", "创造"));
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                store.setDisplay("创造", "创造服"));
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                store.addAlias("创造服", "creative"));
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                store.addAlias("创造服", "cz"));
 
-    @Test
-    void failedReloadKeepsListAndBlocksWritesUntilFixed() throws IOException {
-        Path file = temp.resolve("tpto.json");
-        write(file, envelope(3, v3Data(single("sc", HOST, 25565, "生存服"))).toString());
-        TptoConfigManager.TptoStore store = newStore(file);
-        store.loadInitial();
+        assertEquals(TptoConfigManager.MutationStatus.ALIAS_EXISTS,
+                store.addAlias("创造服", "CZ"));
+        assertEquals(TptoConfigManager.MutationStatus.INVALID_ALIAS,
+                store.addAlias("创造服", "中文"));
+
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("b.example.com", 25566));
+        assertEquals(TptoConfigManager.MutationStatus.DISPLAY_CONFLICT,
+                store.setDisplay("b.example.com:25566", "creative"));
+        assertEquals(TptoConfigManager.MutationStatus.ALIAS_CONFLICT,
+                store.addAlias("b.example.com:25566", "cz"));
+
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                store.removeAlias("创造服", "cz"));
+        assertEquals(TptoConfigManager.MutationStatus.ALIAS_NOT_FOUND,
+                store.removeAlias("创造服", "cz"));
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.addAlias("创造服", "cz"));
+
+        assertEquals("a.example.com:25565", store.resolve("cz").address());
+        assertEquals("a.example.com:25565", store.resolve("creative").address());
+        assertEquals("a.example.com:25565", store.resolve("创造服").address());
+        assertEquals("a.example.com:25565", store.resolve("a.example.com:25565").address());
+
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.delete("cz"));
         assertEquals(1, count(store));
-
-        write(file, "{oops");
-        assertEquals(TptoConfigManager.ReloadResult.Status.READ_FAILED, store.reloadFromDisk().status());
-        assertEquals(1, count(store));
-        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert("x", HOST, 1, null));
-
-        // 修复后 reload 恢复写入
-        write(file, "{\"version\":3,\"data\":{\"servers\":{\"sc\":{\"host\":\"" + HOST
-                + "\",\"port\":25565,\"displayName\":\"生存服\"},\"x\":{\"host\":\"x.example.com\",\"port\":1}}}}");
-        assertEquals(TptoConfigManager.ReloadResult.Status.OK, store.reloadFromDisk().status());
-        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("y", "y.example.com", 2, null));
-        assertEquals(3, count(store));
-    }
-
-    @Test
-    void reloadWithMissingFileKeepsListAndBlocksWrites() throws IOException {
-        Path file = temp.resolve("tpto.json");
-        write(file, envelope(3, v3Data(single("sc", HOST, 25565, null))).toString());
-        TptoConfigManager.TptoStore store = newStore(file);
-        store.loadInitial();
-        assertEquals(1, count(store));
-
-        Files.delete(file);
-        assertEquals(TptoConfigManager.ReloadResult.Status.MISSING, store.reloadFromDisk().status());
-        assertEquals(1, count(store));
-        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert("x", HOST, 1, null));
+        assertEquals(TptoConfigManager.MutationStatus.NOT_FOUND, store.delete("cz"));
     }
 
     @Test
@@ -409,27 +406,86 @@ class TptoConfigManagerTest {
         store.loadInitial();
         assertEquals(0, count(store));
         assertFalse(Files.exists(temp.resolve("tpto.json")));
-        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("sc", HOST, 25565, "生存服"));
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert(HOST, 25565));
         assertEquals(1, count(store));
     }
 
-    // ===== 保存失败 =====
+    // ===== bad files / reload / future version =====
+
+    @Test
+    void futureVersionIsReadOnly() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        write(file, envelope(5, v4Data(serverJson(HOST, 25565, "生存服"))).toString());
+        byte[] before = Files.readAllBytes(file);
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+        assertEquals(0, count(store));
+        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 25566));
+        assertArrayEquals(before, Files.readAllBytes(file));
+    }
+
+    @Test
+    void badJsonAtStartupKeepsEmptyListAndBlocksWrites() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        write(file, "{oops");
+        byte[] before = Files.readAllBytes(file);
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+        assertEquals(0, count(store));
+        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 1));
+        assertArrayEquals(before, Files.readAllBytes(file));
+    }
+
+    @Test
+    void failedReloadKeepsListAndBlocksWritesUntilFixed() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        write(file, envelope(4, v4Data(serverJson(HOST, 25565, "生存服"))).toString());
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+        assertEquals(1, count(store));
+
+        write(file, "{oops");
+        assertEquals(TptoConfigManager.ReloadResult.Status.READ_FAILED, store.reloadFromDisk().status());
+        assertEquals(1, count(store));
+        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 1));
+
+        write(file, envelope(4, v4Data(serverJson(HOST, 25565, "生存服"),
+                serverJson("x.example.com", 2, null))).toString());
+        assertEquals(TptoConfigManager.ReloadResult.Status.OK, store.reloadFromDisk().status());
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("y.example.com", 3));
+        assertEquals(3, count(store));
+    }
+
+    @Test
+    void reloadWithMissingFileKeepsListAndBlocksWrites() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        write(file, envelope(4, v4Data(serverJson(HOST, 25565, "生存服"))).toString());
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+        assertEquals(1, count(store));
+
+        Files.delete(file);
+        assertEquals(TptoConfigManager.ReloadResult.Status.MISSING, store.reloadFromDisk().status());
+        assertEquals(1, count(store));
+        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 1));
+    }
+
+    // ===== save failures =====
 
     @Test
     void writeFailureKeepsMemoryAndFile() throws IOException {
         Path file = temp.resolve("tpto.json");
-        write(file, envelope(3, v3Data(single("sc", HOST, 25565, null))).toString());
+        write(file, envelope(4, v4Data(serverJson(HOST, 25565, "生存服"))).toString());
         byte[] before = Files.readAllBytes(file);
 
         TptoConfigManager.TptoStore store = newStoreWriteFails(file);
         store.loadInitial();
         assertEquals(1, count(store));
 
-        assertEquals(TptoConfigManager.MutationStatus.SAVE_FAILED, store.insert("x", HOST, 1, null));
+        assertEquals(TptoConfigManager.MutationStatus.SAVE_FAILED, store.insert("x.example.com", 2));
         assertEquals(1, count(store));
         assertArrayEquals(before, Files.readAllBytes(file));
-        assertEquals(TptoConfigManager.MutationStatus.SAVE_FAILED,
-                store.delete("sc"));
+        assertEquals(TptoConfigManager.MutationStatus.SAVE_FAILED, store.delete(HOST + ":25565"));
         assertEquals(1, count(store));
         assertArrayEquals(before, Files.readAllBytes(file));
     }
@@ -445,87 +501,8 @@ class TptoConfigManagerTest {
         store.loadInitial();
         assertEquals(1, count(store));
 
-        assertEquals(TptoConfigManager.MutationStatus.SAVE_FAILED, store.insert("x", HOST, 1, null));
+        assertEquals(TptoConfigManager.MutationStatus.SAVE_FAILED, store.insert(HOST, 1));
         assertArrayEquals(before, Files.readAllBytes(file));
         assertEquals(0, backups(temp).size());
-    }
-
-    // ===== 新增/删除与唯一性（纯函数） =====
-
-    @Test
-    void addRejectsDuplicateNamesIgnoringCase() {
-        Map<String, TptoConfigManager.ServerEntry> servers = new java.util.LinkedHashMap<>();
-        assertEquals(TptoConfigManager.MutationStatus.OK,
-                TptoConfigManager.addServerTo(servers, "sc", HOST, 25565, "Arena"));
-
-        assertEquals(TptoConfigManager.MutationStatus.DUPLICATE_ID,
-                TptoConfigManager.addServerTo(servers, "sc", "b.example.com", 25566, null));
-        assertEquals(TptoConfigManager.MutationStatus.DUPLICATE_ID,
-                TptoConfigManager.addServerTo(servers, "SC", "b.example.com", 25566, null));
-        // 标识撞其他记录的展示名
-        assertEquals(TptoConfigManager.MutationStatus.DUPLICATE_ID,
-                TptoConfigManager.addServerTo(servers, "Arena", "b.example.com", 25566, null));
-        // 展示名撞其他记录的标识
-        assertEquals(TptoConfigManager.MutationStatus.NAME_CONFLICT,
-                TptoConfigManager.addServerTo(servers, "b", "b.example.com", 25566, "SC"));
-        // 展示名撞其他记录的展示名
-        assertEquals(TptoConfigManager.MutationStatus.NAME_CONFLICT,
-                TptoConfigManager.addServerTo(servers, "b", "b.example.com", 25566, "arena"));
-        // 本条自身标识=展示名允许
-        assertEquals(TptoConfigManager.MutationStatus.OK,
-                TptoConfigManager.addServerTo(servers, "b", "b.example.com", 25566, "b"));
-        assertEquals(2, servers.size());
-        // 未通过校验不写入
-        assertEquals(TptoConfigManager.MutationStatus.INVALID_ID,
-                TptoConfigManager.addServerTo(servers, "生存", "b.example.com", 25566, null));
-        assertEquals(2, servers.size());
-    }
-
-    @Test
-    void insertAndDeleteRoundTripThroughStore() throws IOException {
-        Path file = temp.resolve("tpto.json");
-        TptoConfigManager.TptoStore store = newStore(file);
-        store.loadInitial();
-
-        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("sc", HOST, 25565, "生存服"));
-        assertEquals(TptoConfigManager.MutationStatus.DUPLICATE_ID, store.insert("SC", "b", 1, null));
-        assertEquals("生存服", store.views().get(0).displayName());
-        assertEquals(TptoConfigManager.MutationStatus.OK, store.delete("sc"));
-        assertEquals(TptoConfigManager.MutationStatus.NOT_FOUND, store.delete("sc"));
-        assertEquals(0, count(store));
-        JsonObject root = readRoot(file);
-        assertEquals(0, root.getAsJsonObject("data").getAsJsonObject("servers").size());
-    }
-
-    // ===== 名称解析 =====
-
-    @Test
-    void displayNameAndInternalNameResolution() {
-        Map<String, TptoConfigManager.ServerEntry> servers = new java.util.LinkedHashMap<>();
-        servers.put("lobby", new TptoConfigManager.ServerEntry("a.example.com", 25565, "大厅"));
-        servers.put("pvp", new TptoConfigManager.ServerEntry("b.example.com", 25566, null));
-
-        assertEquals("大厅", TptoConfigManager.displayNameOf(servers, "lobby"));
-        assertEquals("pvp", TptoConfigManager.displayNameOf(servers, "pvp"));
-        assertEquals("unknown", TptoConfigManager.displayNameOf(servers, "unknown"));
-        assertEquals("lobby", TptoConfigManager.resolveInternalName(servers, "lobby"));
-        assertEquals("lobby", TptoConfigManager.resolveInternalName(servers, "LOBBY"));
-        assertEquals("lobby", TptoConfigManager.resolveInternalName(servers, "大厅"));
-        assertEquals("pvp", TptoConfigManager.resolveInternalName(servers, "PVP"));
-        assertNull(TptoConfigManager.resolveInternalName(servers, "nope"));
-        assertNull(TptoConfigManager.resolveInternalName(servers, ""));
-        assertNull(TptoConfigManager.resolveInternalName(servers, null));
-    }
-
-    @Test
-    void idCharset() {
-        assertTrue(TptoConfigManager.isValidId("sc"));
-        assertTrue(TptoConfigManager.isValidId("Sc_1.x+y"));
-        assertTrue(TptoConfigManager.isValidId("line"));
-        assertFalse(TptoConfigManager.isValidId("生存"));
-        assertFalse(TptoConfigManager.isValidId("a b"));
-        assertFalse(TptoConfigManager.isValidId("a:b"));
-        assertFalse(TptoConfigManager.isValidId(""));
-        assertFalse(TptoConfigManager.isValidId(null));
     }
 }

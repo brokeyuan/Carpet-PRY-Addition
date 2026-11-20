@@ -8,7 +8,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -16,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** TptoCommand 纯解析：目标解码、addserver 参数拆分、双名称前缀补全与命令前缀保留 */
+/** TptoCommand 纯解析：目标解码、display/alias 参数拆分、前缀匹配与补全插入展示名 */
 class TptoCommandTest {
 
     @TempDir
@@ -30,70 +29,77 @@ class TptoCommandTest {
         assertEquals("sc", TptoCommand.parseTarget("  sc  "));
         assertEquals("生存服", TptoCommand.parseTarget("生存服"));
         assertEquals("生存 服", TptoCommand.parseTarget("生存 服"));
-        // 合法整体双引号解码（含转义）
         assertEquals("生存 服", TptoCommand.parseTarget("\"生存 服\""));
         assertEquals("sc", TptoCommand.parseTarget("\"sc\""));
         assertEquals("a\"b", TptoCommand.parseTarget("\"a\\\"b\""));
-        // 未闭合 / 引号后多余内容
         assertNull(TptoCommand.parseTarget("\"生存 服"));
         assertNull(TptoCommand.parseTarget("\"a\" b"));
-        // 空白输入按列表处理，由命令层决定
         assertEquals("", TptoCommand.parseTarget("   "));
     }
 
-    // ===== addserver 参数拆分 =====
+    // ===== display 参数拆分 =====
 
     @Test
-    void addArgsParsing() {
-        TptoCommand.AddArgs full = TptoCommand.parseAddArgs("survival.example.com:25565 sc 生存服");
-        assertEquals("survival.example.com:25565", full.address());
-        assertEquals("sc", full.id());
-        assertEquals("生存服", full.displayName());
+    void displayArgsParsing() {
+        TptoCommand.DisplayArgs full = TptoCommand.parseDisplayArgs("cz.example.com:25565 创造 服");
+        assertEquals("cz.example.com:25565", full.address());
+        assertEquals("创造 服", full.displayName());
 
-        TptoCommand.AddArgs noDisplay = TptoCommand.parseAddArgs("localhost:25565 sc");
-        assertEquals("localhost:25565", noDisplay.address());
-        assertEquals("sc", noDisplay.id());
-        assertNull(noDisplay.displayName());
+        TptoCommand.DisplayArgs clear = TptoCommand.parseDisplayArgs("cz.example.com:25565");
+        assertEquals("cz.example.com:25565", clear.address());
+        assertNull(clear.displayName());
 
-        // 展示名可含空格与中文，多余空白收敛为词间
-        TptoCommand.AddArgs spaces = TptoCommand.parseAddArgs("  [::1]:25565   sc   生 存 服  ");
-        assertEquals("[::1]:25565", spaces.address());
-        assertEquals("sc", spaces.id());
-        assertEquals("生 存 服", spaces.displayName());
-
-        // 缺标识 / 空输入
-        assertNull(TptoCommand.parseAddArgs("survival.example.com:25565"));
-        assertNull(TptoCommand.parseAddArgs(""));
-        assertNull(TptoCommand.parseAddArgs("   "));
-        assertNull(TptoCommand.parseAddArgs(null));
+        assertNull(TptoCommand.parseDisplayArgs(""));
+        assertNull(TptoCommand.parseDisplayArgs("   "));
+        assertNull(TptoCommand.parseDisplayArgs(null));
     }
 
-    // ===== 目标前缀匹配（标识或展示名，Locale.ROOT 忽略大小写） =====
+    // ===== alias 参数拆分 =====
 
     @Test
-    void targetPrefixMatching() {
+    void aliasArgsParsing() {
+        TptoCommand.AliasArgs spaced = TptoCommand.parseAliasArgs("创造 服 creative");
+        assertEquals("创造 服", spaced.target());
+        assertEquals("creative", spaced.alias());
+
+        TptoCommand.AliasArgs simple = TptoCommand.parseAliasArgs("cz.example.com:25565 cz");
+        assertEquals("cz.example.com:25565", simple.target());
+        assertEquals("cz", simple.alias());
+
+        assertNull(TptoCommand.parseAliasArgs("creative"));
+        assertNull(TptoCommand.parseAliasArgs(""));
+        assertNull(TptoCommand.parseAliasArgs(null));
+    }
+
+    // ===== 前缀匹配：地址/展示名/标识/拼音 =====
+
+    @Test
+    void targetPrefixMatchingIncludesAddressDisplayAliasAndPinyin() {
         List<TptoConfigManager.ServerView> views = List.of(
-                new TptoConfigManager.ServerView("sc", "生存服", "a.example.com", 25565),
-                new TptoConfigManager.ServerView("survival", "Survival", "b.example.com", 25566));
+                new TptoConfigManager.ServerView("cz.example.com:25565", "创造", "cz.example.com", 25565,
+                        List.of("cz", "creative")),
+                new TptoConfigManager.ServerView("survival.example.com:25566", "Survival", "survival.example.com",
+                        25566, List.of("sv")));
 
-        assertEquals(List.of("sc", "survival"), ids(TptoCommand.matchTargets("s", views)));
-        assertEquals(List.of("survival"), ids(TptoCommand.matchTargets("su", views)));
-        assertEquals(List.of("sc"), ids(TptoCommand.matchTargets("SC", views)));
-        assertEquals(List.of("sc"), ids(TptoCommand.matchTargets("生", views)));
-        assertEquals(List.of("sc"), ids(TptoCommand.matchTargets("生存服", views)));
-        assertEquals(List.of("survival"), ids(TptoCommand.matchTargets("SURVIVAL", views)));
+        assertEquals(List.of("cz.example.com:25565"), addresses(TptoCommand.matchTargets("cz", views)));
+        assertEquals(List.of("cz.example.com:25565"), addresses(TptoCommand.matchTargets("创造", views)));
+        assertEquals(List.of("cz.example.com:25565"), addresses(TptoCommand.matchTargets("chu", views)));
+        assertEquals(List.of("cz.example.com:25565"), addresses(TptoCommand.matchTargets("zao", views)));
+        assertEquals(List.of("cz.example.com:25565"), addresses(TptoCommand.matchTargets("creat", views)));
+        assertEquals(List.of("cz.example.com:25565"), addresses(TptoCommand.matchTargets("CREATIVE", views)));
+        assertEquals(List.of("survival.example.com:25566"), addresses(TptoCommand.matchTargets("sur", views)));
         assertTrue(TptoCommand.matchTargets("x", views).isEmpty());
-        assertTrue(TptoCommand.matchTargets("", views).size() == 2);
+        assertEquals(2, TptoCommand.matchTargets("", views).size());
     }
 
-    private static List<String> ids(List<TptoConfigManager.ServerView> views) {
-        return views.stream().map(TptoConfigManager.ServerView::name).toList();
+    private static List<String> addresses(List<TptoConfigManager.ServerView> views) {
+        return views.stream().map(TptoConfigManager.ServerView::address).toList();
     }
 
-    // ===== 补全：插入英文标识，apply 保留完整命令前缀，tooltip 为展示名 =====
+    // ===== 补全：插入展示名并保留命令前缀 =====
 
     @Test
-    void suggestionsInsertIdAndKeepCommandPrefix() throws Exception {
+    void suggestionsInsertDisplayNameAndKeepCommandPrefix() throws Exception {
         Path file = temp.resolve("tpto.json");
         seedStore(file);
         try {
@@ -101,33 +107,54 @@ class TptoCommandTest {
                     com.mojang.brigadier.context.CommandContext.class, SuggestionsBuilder.class);
             suggest.setAccessible(true);
 
-            String input = "/tpto s";
-            Object future = suggest.invoke(null, null, new SuggestionsBuilder(input, 6));
-            Suggestions suggestions = (Suggestions) ((java.util.concurrent.CompletableFuture<?>) future).get();
+            String input = "/tpto 生";
+            Suggestions suggestions = suggest(suggest, input);
             assertTrue(suggestions.getList().stream().anyMatch(s ->
-                            s.apply(input).equals("/tpto sc")),
-                    () -> "补全应保留命令前缀并插入英文标识: " + suggestions.getList());
+                            s.apply(input).equals("/tpto 生存服")),
+                    () -> "补全应插入展示名并保留命令前缀: " + suggestions.getList());
 
-            String chinese = "/tpto 生";
-            Object chineseFuture = suggest.invoke(null, null, new SuggestionsBuilder(chinese, 6));
-            Suggestions byDisplay = (Suggestions) ((java.util.concurrent.CompletableFuture<?>) chineseFuture).get();
-            assertTrue(byDisplay.getList().stream().anyMatch(s ->
-                    s.apply(chinese).equals("/tpto sc")));
+            String pinyin = "/tpto chu";
+            Suggestions byPinyin = suggest(suggest, pinyin);
+            assertTrue(byPinyin.getList().stream().anyMatch(s ->
+                            s.apply(pinyin).equals("/tpto 创造")),
+                    () -> "拼音前缀应补全到展示名: " + byPinyin.getList());
+
+            String alias = "/tpto creat";
+            Suggestions byAlias = suggest(suggest, alias);
+            assertTrue(byAlias.getList().stream().anyMatch(s ->
+                    s.apply(alias).equals("/tpto 创造")));
         } finally {
             cleanupStore();
         }
     }
 
-    /** 借 STORE 单例注入临时路径并写入一条记录，供补全快照使用 */
+    private static Suggestions suggest(Method method, String input) throws Exception {
+        Object future = method.invoke(null, null, new SuggestionsBuilder(input, 6));
+        return (Suggestions) ((java.util.concurrent.CompletableFuture<?>) future).get();
+    }
+
+    /** 借 STORE 单例注入临时路径并写入两台服务器，供补全快照使用 */
     private static void seedStore(Path file) throws Exception {
+        TptoConfigManager.onServerClosed();
         Field storeField = TptoConfigManager.class.getDeclaredField("STORE");
         storeField.setAccessible(true);
         Object store = storeField.get(null);
         Field pathField = storeField.getType().getDeclaredField("testPath");
         pathField.setAccessible(true);
         pathField.set(store, file);
+
         assertEquals(TptoConfigManager.MutationStatus.OK,
-                TptoConfigManager.addServer("sc", "a.example.com", 25565, "生存服"));
+                TptoConfigManager.addServer("a.example.com", 25565));
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                TptoConfigManager.setDisplayName("a.example.com:25565", "生存服"));
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                TptoConfigManager.addServer("cz.example.com", 25566));
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                TptoConfigManager.setDisplayName("cz.example.com:25566", "创造"));
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                TptoConfigManager.addAlias("cz.example.com:25566", "creative"));
+        assertEquals(TptoConfigManager.MutationStatus.OK,
+                TptoConfigManager.addAlias("cz.example.com:25566", "cz"));
     }
 
     private static void cleanupStore() throws Exception {

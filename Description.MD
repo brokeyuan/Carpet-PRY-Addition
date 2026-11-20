@@ -172,7 +172,7 @@ Living entities spawned directly by a player using an item (armor stands, spawn-
 
 ### Play-to-Transfer (`serverTransfer`)
 
-Admins maintain a list of target servers (one address and port per server); `/tpto` shows them as clickable chat entries, and clicking one transfers that player to the target using the vanilla transfer protocol (no proxy, no client mod). `/tptoset addserver|removeserver|reload` manages the list, persisted in `config/carpet-pry-addition/tpto.json`. The target server must set `accepts-transfers=true` in `server.properties`.
+Admins maintain an address-keyed list of target servers; `/tpto` shows them as clickable chat entries and completes addresses, display names, aliases and pinyin prefixes, and clicking one transfers that player to the target using the vanilla transfer protocol (no proxy, no client mod). `/tptoset addserver|display|alias|unalias|removeserver|reload` manages the list and its display name/aliases, persisted in `config/carpet-pry-addition/tpto.json`. The target server must set `accepts-transfers=true` in `server.properties`.
 
 ### Player Replay (`playerReplay`)
 
@@ -214,4 +214,5 @@ Use recordings from `/playerrecord`, select one participant in `/playerscript se
 - **Daydreaming** — referenced from [plusls-carpet-addition](https://github.com/Nyan-Work/plusls-carpet-addition) (PCA)
 - **Unicode arguments** — ported from [YetAnotherCarpetAddition](https://github.com/hotpad100c/yetanothercarpetaddition) (YACA)
 - Thanks to [Liuyue_awa](https://github.com/liuyuexiaoyu1) and [Carpet-Igny-Addition](https://github.com/liuyuexiaoyu1/Carpet-Igny-Addition)
+- **Cross-server pinyin completion** — uses [pinyin4j](https://github.com/belerweb/pinyin4j) (BSD)
 - Built on [fabric-carpet](https://github.com/gnembon/fabric-carpet)

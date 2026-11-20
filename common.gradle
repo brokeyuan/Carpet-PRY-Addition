@@ -50,6 +50,10 @@ dependencies {
 	// 自 Maven Central 解析（旧专用 maven maven.llamalad7.dev 已不可达）。
 	autoImplementation "io.github.llamalad7:mixinextras-fabric:0.5.5"
 	include "io.github.llamalad7:mixinextras-fabric:0.5.5"
+	// 跨服传送的拼音补全：pinyin4j 2.5.1（BSD，自包含，约 320 KB），随模组一起打包。
+	// 使用 Maven Central 坐标，CI 与本地离线缓存共用同一份依赖。
+	autoImplementation "com.belerweb:pinyin4j:2.5.1"
+	include "com.belerweb:pinyin4j:2.5.1"
 	// skinrestorer: 仅在未禁用时引入（26.1.2 暂无对应 JAR）
 	if (!project.skinrestorer_name.startsWith('_disabled_')) {
 		autoImplementation(name: project.skinrestorer_name)
