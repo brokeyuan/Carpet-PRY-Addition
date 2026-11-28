@@ -3,6 +3,9 @@ name: _step.matrix_prepare
 on:
   workflow_call:
     inputs:
+      source_commit:
+        type: string
+        required: true
       target_subproject:
         description: see release.yml, for generating matrix entries
         type: string
@@ -19,6 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_commit }}
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: 3.12

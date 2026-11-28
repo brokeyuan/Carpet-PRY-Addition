@@ -7,6 +7,15 @@ on:
         type: boolean
         required: false
         default: false
+      release_tag:
+        type: string
+        required: false
+        default: ''
+      source_commit:
+        description: Validated source commit for a release build
+        type: string
+        required: false
+        default: ''
       target_subproject:
         description: see release.yml, leave it empty to build all
         type: string
@@ -19,6 +28,21 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_commit }}
+          persist-credentials: false
+
+      - name: Verify release checkout
+        if: inputs.release
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ -z "$RELEASE_TAG" || $(git rev-parse HEAD) != "$SOURCE_COMMIT" ]]; then
+            echo '::error::A release build requires a validated tag and checked-out source commit'
+            exit 1
+          fi
+
       - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
@@ -41,29 +65,40 @@ jobs:
       - name: Build with gradle
         run: |
           chmod +x gradlew
-          if [ -z "${{ inputs.target_subproject }}" ]; then
+          IFS=, read -r -a versions <<< "$TARGET_SUBPROJECT"
+          tasks=()
+          for version in "${versions[@]}"; do
+            if [[ -n "$version" ]]; then
+              tasks+=(":$version:build")
+            fi
+          done
+          if (( ${#tasks[@]} == 0 )); then
               echo "Building all subprojects"
               ./gradlew build --continue
           else
-              args=$(echo "${{ inputs.target_subproject }}" | tr ',' '\n' | sed 's/$/:build/' | paste -sd ' ')
-              echo "Building with arguments=$args"
-              ./gradlew $args --continue
+              echo "Building with arguments=${tasks[*]}"
+              ./gradlew "${tasks[@]}" --continue
           fi
         env:
           BUILD_ID: ${{ github.run_number }}
           BUILD_RELEASE: ${{ inputs.release }}
+          TARGET_SUBPROJECT: ${{ inputs.target_subproject }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
           name: build-artifacts
           path: versions/*/build/libs/
+          if-no-files-found: error
 
       - name: Collect mod jars
         run: |
-          shopt -s extglob
+          shopt -s nullglob
           mkdir mod-jars
-          for jar in versions/*/build/libs/!(*-@(dev|sources|shadow)).jar; do
+          for jar in versions/*/build/libs/*.jar; do
+              case "$jar" in
+                  *-dev.jar|*-sources.jar|*-shadow.jar) continue ;;
+              esac
               cp -p "$jar" mod-jars/
           done
           ls -l mod-jars
@@ -73,6 +108,7 @@ jobs:
         with:
           name: mod-jars
           path: mod-jars/*.jar
+          if-no-files-found: error
 
   summary:
     runs-on: ubuntu-latest
@@ -81,6 +117,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_commit }}
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: 3.12
@@ -90,6 +129,70 @@ jobs:
         with:
           name: build-artifacts
           path: build-artifacts
+
+      - name: Verify release JARs
+        if: inputs.release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_SUBPROJECT: ${{ inputs.target_subproject }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          def property_value(path, name):
+              for line in path.read_text(encoding='utf-8').splitlines():
+                  key, separator, value = line.partition('=')
+                  if separator and key.strip() == name:
+                      return value.strip()
+              raise SystemExit(f'Missing {name} in {path}')
+
+          def verify_mixins(jar, metadata):
+              if not metadata.get('mixins'):
+                  raise SystemExit(f'{jar.filename} does not declare a Mixin configuration')
+              entries = set(jar.namelist())
+              for declaration in metadata['mixins']:
+                  config_path = declaration if isinstance(declaration, str) else declaration['config']
+                  config = json.loads(jar.read(config_path))
+                  package = config['package'].replace('.', '/')
+                  for group in ('mixins', 'client', 'server'):
+                      for mixin in config.get(group, []):
+                          class_path = f"{package}/{mixin.replace('.', '/')}.class"
+                          if class_path not in entries:
+                              raise SystemExit(f'{jar.filename} is missing {class_path} listed in {config_path}')
+
+          expected_id = property_value(Path('gradle.properties'), 'mod_id')
+          expected_version = os.environ['RELEASE_TAG'].removeprefix('v')
+          selected = set(filter(None, os.environ['TARGET_SUBPROJECT'].split(',')))
+          versions = json.loads(Path('settings.json').read_text(encoding='utf-8'))['versions']
+          for version in versions:
+              if selected and version not in selected:
+                  continue
+              directory = Path('build-artifacts') / version / 'build' / 'libs'
+              jars = [path for path in directory.glob('*.jar')
+                      if not path.name.endswith(('-dev.jar', '-sources.jar', '-shadow.jar'))]
+              if len(jars) != 1:
+                  raise SystemExit(f'Expected exactly one release JAR for {version}, found {len(jars)}')
+              properties = Path('versions') / version / 'gradle.properties'
+              game_version = property_value(properties, 'minecraft_version')
+              expected_minecraft = property_value(properties, 'minecraft_dependency')
+              with ZipFile(jars[0]) as jar:
+                  metadata = json.loads(jar.read('fabric.mod.json'))
+                  verify_mixins(jar, metadata)
+              expected_metadata = {
+                  'id': (metadata.get('id'), expected_id),
+                  'version': (metadata.get('version'), expected_version),
+                  'minecraft': (metadata.get('depends', {}).get('minecraft'), expected_minecraft),
+              }
+              for key, (actual, expected) in expected_metadata.items():
+                  if actual != expected:
+                      raise SystemExit(f'{jars[0]} declares {key} {actual!r}, expected {expected!r}')
+              if not jars[0].name.endswith(f'-mc{game_version}.jar'):
+                  raise SystemExit(f'{jars[0]} does not match the Minecraft project {version}')
+              print(f'Verified {jars[0]} ({expected_id} {expected_version}, Minecraft {game_version})')
+          PY
 
       - name: Make build summary
         run: |

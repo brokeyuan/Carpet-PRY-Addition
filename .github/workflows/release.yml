@@ -4,9 +4,6 @@ on:
   push:
     tags:
       - 'v*'
-  release:
-    types:
-      - published
   workflow_dispatch:
     inputs:
       target_subproject:
@@ -17,40 +14,86 @@ on:
         required: false
         default: ''
       target_release_tag:
-        description: 目标 Release 标签（如 v1.1.2）
+        description: 已存在且与模组版本一致的 Release 标签（如 v1.1.2）
         type: string
         required: true
 
+concurrency:
+  group: release-${{ inputs.target_release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  show_action_parameters:
+  source:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.name }}
+      commit: ${{ steps.source.outputs.commit }}
     steps:
-      - name: Show action parameters
+      - name: Select release tag
+        id: tag
+        env:
+          RELEASE_TAG: ${{ inputs.target_release_tag || github.ref_name }}
         run: |
-          cat <<EOF >> $GITHUB_STEP_SUMMARY
-          ## Action Parameters
-          - Trigger: \`${{ github.event_name }}\`
-          - Tag/Ref: \`${{ github.ref_name }}\`
-          - target_subproject: \`${{ github.event.inputs.target_subproject || 'all' }}\`
-          - target_release_tag: \`${{ github.event.inputs.target_release_tag || github.ref_name }}\`
-          EOF
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] ||
+             ! git check-ref-format "refs/tags/$RELEASE_TAG"; then
+            echo '::error::Expected an existing version tag such as v1.3.2'
+            exit 1
+          fi
+          echo "name=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.name }}
+          persist-credentials: false
+
+      - name: Verify source and version
+        id: source
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          tag_ref="refs/tags/$RELEASE_TAG"
+          tag_object=$(git rev-parse --verify "$tag_ref")
+          commit=$(git rev-parse --verify "$tag_ref^{commit}")
+          if [[ $(git rev-parse HEAD) != "$commit" ]]; then
+            echo '::error::The checked-out source does not match the release tag'
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_SHA" != "$commit" && "$GITHUB_SHA" != "$tag_object" ]]; then
+            echo '::error::The release tag changed after the push event'
+            exit 1
+          fi
+
+          version=$(sed -nE 's/^[[:space:]]*mod_version[[:space:]]*=[[:space:]]*([^[:space:]]+)[[:space:]]*$/\1/p' gradle.properties)
+          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+            echo "::error::Release tag $RELEASE_TAG does not match mod_version in $commit"
+            exit 1
+          fi
+
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          printf 'Release %s builds commit %s\n' "$RELEASE_TAG" "$commit" >> "$GITHUB_STEP_SUMMARY"
 
   matrix_prep:
-    needs: show_action_parameters
+    needs: source
     uses: ./.github/workflows/matrix_prep.yml
     with:
-      target_subproject: ${{ github.event.inputs.target_subproject || '' }}
+      source_commit: ${{ needs.source.outputs.commit }}
+      target_subproject: ${{ inputs.target_subproject || '' }}
 
   build:
+    needs: [source, matrix_prep]
     uses: ./.github/workflows/build.yml
-    secrets: inherit
     with:
-      target_subproject: ${{ github.event.inputs.target_subproject || '' }}
+      source_commit: ${{ needs.source.outputs.commit }}
+      release_tag: ${{ needs.source.outputs.tag }}
+      target_subproject: ${{ inputs.target_subproject || '' }}
       release: true
 
   release:
     needs:
+      - source
       - matrix_prep
       - build
     runs-on: ubuntu-latest
@@ -65,24 +108,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.source.outputs.commit }}
 
       - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:
           name: build-artifacts
           path: build-artifacts
-
-      - name: Determine release info
-        id: release_info
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "release" ]; then
-              echo "tag_name=" >> $GITHUB_OUTPUT
-          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-              echo "tag_name=${{ github.event.inputs.target_release_tag }}" >> $GITHUB_OUTPUT
-          else
-              TAG="${{ github.ref_name }}"
-              echo "tag_name=$TAG" >> $GITHUB_OUTPUT
-          fi
 
       - name: Read common properties
         id: properties_g
@@ -100,21 +133,41 @@ jobs:
 
       - name: Prepare file information
         id: file_info
+        env:
+          SUBPROJECT: ${{ matrix.subproject }}
         run: |
-          shopt -s extglob
-          FILE_PATH=$(ls ${{ format('build-artifacts/{0}/build/libs/!(*-@(dev|sources|shadow)).jar', matrix.subproject) }})
-          
-          FILE_NAME=$(basename $FILE_PATH)
-          FILE_HASH=$(sha256sum $FILE_PATH | awk '{ print $1 }')
-          echo "path=$FILE_PATH" >> $GITHUB_OUTPUT
-          echo "name=$FILE_NAME" >> $GITHUB_OUTPUT
-          echo "hash=$FILE_HASH" >> $GITHUB_OUTPUT
-          cat $GITHUB_OUTPUT
+          shopt -s nullglob
+          files=()
+          for file in build-artifacts/"$SUBPROJECT"/build/libs/*.jar; do
+            case "$file" in
+              *-dev.jar|*-sources.jar|*-shadow.jar) continue ;;
+            esac
+            files+=("$file")
+          done
+          if (( ${#files[@]} != 1 )); then
+            echo "::error::Expected exactly one release JAR for $SUBPROJECT"
+            exit 1
+          fi
+          file=${files[0]}
+          hash=$(sha256sum "$file" | cut -d ' ' -f 1)
+          printf 'path=%s\nname=%s\nhash=%s\n' "$file" "${file##*/}" "$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Recheck release tag before uploading
+        env:
+          RELEASE_TAG: ${{ needs.source.outputs.tag }}
+          SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
+        run: |
+          git fetch --no-tags --depth=1 origin "refs/tags/$RELEASE_TAG"
+          if [[ $(git rev-parse 'FETCH_HEAD^{commit}') != "$SOURCE_COMMIT" ]]; then
+            echo '::error::The release tag no longer points to the built commit'
+            exit 1
+          fi
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.release_info.outputs.tag_name || github.ref_name }}
+          tag_name: ${{ needs.source.outputs.tag }}
+          target_commitish: ${{ needs.source.outputs.commit }}
           files: ${{ steps.file_info.outputs.path }}
           fail_on_unmatched_files: true
           body: |-
@@ -122,6 +175,7 @@ jobs:
 
             - File name: `${{ steps.file_info.outputs.name }}`
             - SHA-256: `${{ steps.file_info.outputs.hash }}`
+            - Source commit: `${{ needs.source.outputs.commit }}`
             - Built from: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
       - name: Publish to Modrinth & CurseForge
@@ -132,9 +186,6 @@ jobs:
 
           curseforge-id: ${{ vars.CURSEFORGE_ID }}
           curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
-
-          github-tag: ${{ steps.release_info.outputs.tag_name || github.ref_name }}
-          github-token: ${{ github.token }}
 
           files: ${{ steps.file_info.outputs.path }}
 
