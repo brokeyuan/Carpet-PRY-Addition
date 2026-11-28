@@ -1,5 +1,7 @@
 package me.primaryuan.carpet;
 
+import java.math.BigInteger;
+
 /**
  * 「地址:端口」纯解析值类型：不触发 DNS 与网络连接，不依赖 Minecraft 类。
  *
@@ -90,11 +92,11 @@ public record TptoAddress(String host, int port) {
                 throw new IllegalArgumentException("port must be a decimal integer: " + portPart);
             }
         }
-        int port = Integer.parseInt(portPart);
-        if (port < 1 || port > MAX_PORT) {
+        BigInteger port = new BigInteger(portPart);
+        if (port.signum() <= 0 || port.compareTo(BigInteger.valueOf(MAX_PORT)) > 0) {
             throw new IllegalArgumentException("port out of range 1-" + MAX_PORT + ": " + portPart);
         }
-        return port;
+        return port.intValueExact();
     }
 
     /** 展示格式：IPv6 输出为 [host]:port */

@@ -34,6 +34,7 @@ class TptoAddressTest {
         assertThrows(IllegalArgumentException.class, () -> TptoAddress.parse("host:"));
         assertThrows(IllegalArgumentException.class, () -> TptoAddress.parse("host:0"));
         assertThrows(IllegalArgumentException.class, () -> TptoAddress.parse("host:65536"));
+        assertThrows(IllegalArgumentException.class, () -> TptoAddress.parse("host:4294967300"));
         assertThrows(IllegalArgumentException.class, () -> TptoAddress.parse("host:-1"));
         assertThrows(IllegalArgumentException.class, () -> TptoAddress.parse("host:+25565"));
         assertThrows(IllegalArgumentException.class, () -> TptoAddress.parse("host:25565 "));

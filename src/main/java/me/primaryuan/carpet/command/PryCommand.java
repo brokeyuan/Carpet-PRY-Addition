@@ -100,7 +100,7 @@ public final class PryCommand {
             new Page("chatpunish", "chatPunishment", "chatpunish",
                     Link.run("/chatpunish list"), Link.input("/chatpunish set <player>", "/chatpunish set ")),
             new Page("tptoset", "serverTransfer", "tptoset",
-                    Link.run("/tptoset"), Link.input("/tptoset addserver <address> <id>", "/tptoset addserver ")),
+                    Link.run("/tptoset"), Link.input("/tptoset addserver <address:port>", "/tptoset addserver ")),
             new Page("brain", "fakePlayerBrain", "player player brain"),
             new Page("sendto", "fakePlayerSendto", "player player sendto"),
             new Page("dropall", "fakePlayerDropAll", "player player dropall"));

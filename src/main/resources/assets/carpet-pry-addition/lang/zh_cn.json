@@ -381,6 +381,7 @@
   "carpetprimaryuan.command.tptoset.add_usage": "§c用法: /tptoset addserver <地址:端口>",
   "carpetprimaryuan.command.tptoset.added": "§a已添加服务器 %s",
   "carpetprimaryuan.command.tptoset.duplicate_address": "§c地址 '%s' 已存在",
+  "carpetprimaryuan.command.tptoset.address_display_conflict": "§c地址 '%s' 已被用作展示名",
   "carpetprimaryuan.command.tptoset.display_usage": "§c用法: /tptoset display <地址:端口> [展示名]",
   "carpetprimaryuan.command.tptoset.display_set": "§a已将 %s 的展示名设为 %s",
   "carpetprimaryuan.command.tptoset.display_cleared": "§a已清除 %s 的展示名，回退显示地址",

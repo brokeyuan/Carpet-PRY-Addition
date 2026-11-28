@@ -6,17 +6,17 @@ import com.google.gson.JsonObject;
 import me.primaryuan.carpet.config.PryJsonStore;
 import net.minecraft.server.MinecraftServer;
 
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * 跨服传送（/tpto /tptoset）的服务器配置：地址是主键，展示名可选，标识可多个。
@@ -68,7 +68,7 @@ public final class TptoConfigManager {
 
     /** 变更结果 */
     public enum MutationStatus {
-        OK, NOT_FOUND, DUPLICATE_ADDRESS, DISPLAY_CONFLICT, ALIAS_CONFLICT,
+        OK, NOT_FOUND, DUPLICATE_ADDRESS, ADDRESS_DISPLAY_CONFLICT, DISPLAY_CONFLICT, ALIAS_CONFLICT,
         ALIAS_EXISTS, ALIAS_NOT_FOUND, INVALID_DISPLAY, INVALID_ALIAS,
         WRITE_PROTECTED, SAVE_FAILED
     }
@@ -148,17 +148,21 @@ public final class TptoConfigManager {
                         || !versionElem.getAsString().matches("\\d+")) {
                     return fail(initial, ReloadResult.Status.INVALID, "missing or invalid 'version' envelope");
                 }
-                int fileVersion = versionElem.getAsInt();
-                if (fileVersion > VERSION) {
+                BigInteger declaredVersion = versionElem.getAsBigInteger();
+                if (declaredVersion.signum() <= 0) {
+                    return fail(initial, ReloadResult.Status.INVALID, "'version' must be between 1 and " + VERSION);
+                }
+                if (declaredVersion.compareTo(BigInteger.valueOf(VERSION)) > 0) {
                     LOGGER.error("[TPTO] Config version {} is newer than supported {} (downgraded mod?); "
                             + "current list kept, writes paused until a successful /tptoset reload",
-                            fileVersion, VERSION);
+                            declaredVersion, VERSION);
                     if (initial) {
                         servers.clear();
                     }
                     writeProtect = true;
                     return new ReloadResult(ReloadResult.Status.FUTURE_VERSION, null);
                 }
+                int fileVersion = declaredVersion.intValueExact();
                 JsonElement dataElem = root.get("data");
                 if (dataElem == null || !dataElem.isJsonObject()) {
                     return fail(initial, ReloadResult.Status.INVALID, "missing or invalid 'data' object");
@@ -173,7 +177,7 @@ public final class TptoConfigManager {
                 } else {
                     candidate = parseServersV4(data);
                 }
-                validateNames(candidate);
+                validateCandidate(candidate);
                 servers.clear();
                 servers.putAll(candidate);
                 needsBackup = fileVersion < VERSION;
@@ -301,7 +305,7 @@ public final class TptoConfigManager {
                 String address = TptoAddress.format(host, port);
                 String existingKey = findAddressKey(migrated, address);
                 List<String> aliases = new ArrayList<>();
-                if (displayName == null || !legacyId.equalsIgnoreCase(displayName)) {
+                if (displayName == null || !sameIgnoringCase(legacyId, displayName)) {
                     aliases.add(legacyId);
                 }
                 if (existingKey == null) {
@@ -341,9 +345,6 @@ public final class TptoConfigManager {
                 String host = requireHost(label, obj);
                 int port = requirePort(label, obj);
                 String displayName = normalizeDisplayName(stringOrNull(label, obj, "displayName"));
-                if (displayName != null) {
-                    validateDisplayName(displayName, label);
-                }
                 List<String> aliases = parseAliases(label, obj);
                 String address = TptoAddress.format(host, port);
                 String existingKey = findAddressKey(parsed, address);
@@ -353,7 +354,6 @@ public final class TptoConfigManager {
                 }
                 parsed.put(address, new ServerEntry(host, port, displayName, aliases));
             }
-            validateNames(parsed);
             return parsed;
         }
 
@@ -384,11 +384,11 @@ public final class TptoConfigManager {
                     || !portElem.getAsString().matches("\\d+")) {
                 throw new IllegalArgumentException("server '" + label + "': 'port' must be an integer number");
             }
-            int port = portElem.getAsInt();
-            if (port < 1 || port > 65535) {
+            BigInteger port = portElem.getAsBigInteger();
+            if (port.signum() <= 0 || port.compareTo(BigInteger.valueOf(65535)) > 0) {
                 throw new IllegalArgumentException("server '" + label + "': port " + port + " out of range 1-65535");
             }
-            return port;
+            return port.intValueExact();
         }
 
         private String stringOrNull(String label, JsonObject obj, String field) {
@@ -438,7 +438,7 @@ public final class TptoConfigManager {
         @Override
         protected void applyData(JsonObject data) {
             LinkedHashMap<String, ServerEntry> candidate = parseServersV4(data);
-            validateNames(candidate);
+            validateCandidate(candidate);
             servers.clear();
             servers.putAll(candidate);
         }
@@ -473,6 +473,12 @@ public final class TptoConfigManager {
 
         /** 新增/修改/删除的候选快照落盘：必要时先备份旧格式，写成功才算成功 */
         private boolean persist(Map<String, ServerEntry> candidate) {
+            try {
+                validateCandidate(candidate);
+            } catch (IllegalArgumentException invalid) {
+                LOGGER.error("[TPTO] Refusing to save an invalid server list: {}", invalid.getMessage());
+                return false;
+            }
             Path file = filePath();
             if (file == null) {
                 LOGGER.error("[TPTO] Save skipped: not attached to a server");
@@ -718,7 +724,7 @@ public final class TptoConfigManager {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    /** 添加地址到候选快照；只校验地址唯一，展示名/标识稍后设置 */
+    /** 添加地址到候选快照；地址不可与已有地址或展示名重名。 */
     static MutationStatus addServerTo(Map<String, ServerEntry> servers, String host, int port) {
         TptoAddress.validateHost(host);
         if (port < 1 || port > 65535) {
@@ -727,6 +733,11 @@ public final class TptoConfigManager {
         String address = TptoAddress.format(host, port);
         if (findAddressKey(servers, address) != null) {
             return MutationStatus.DUPLICATE_ADDRESS;
+        }
+        for (ServerEntry server : servers.values()) {
+            if (sameIgnoringCase(address, addressForm(server.displayName()))) {
+                return MutationStatus.ADDRESS_DISPLAY_CONFLICT;
+            }
         }
         servers.put(address, new ServerEntry(host, port, null, List.of()));
         return MutationStatus.OK;
@@ -744,8 +755,8 @@ public final class TptoConfigManager {
             if (error != null) {
                 return MutationStatus.INVALID_DISPLAY;
             }
-            String lower = normalized.toLowerCase(Locale.ROOT);
-            if (lower.equals(resolved.address().toLowerCase(Locale.ROOT))
+            String address = addressForm(normalized);
+            if ((address != null && findAddressKey(servers, address) != null)
                     || containsIgnoreCase(resolved.entry().aliases(), normalized)) {
                 return MutationStatus.DISPLAY_CONFLICT;
             }
@@ -754,8 +765,7 @@ public final class TptoConfigManager {
                     continue;
                 }
                 ServerEntry other = entry.getValue();
-                if (lower.equals(entry.getKey().toLowerCase(Locale.ROOT))
-                        || (other.displayName() != null && lower.equals(other.displayName().toLowerCase(Locale.ROOT)))
+                if (sameIgnoringCase(other.displayName(), normalized)
                         || containsIgnoreCase(other.aliases(), normalized)) {
                     return MutationStatus.DISPLAY_CONFLICT;
                 }
@@ -780,11 +790,10 @@ public final class TptoConfigManager {
         if (containsIgnoreCase(resolved.entry().aliases(), normalized)) {
             return MutationStatus.ALIAS_EXISTS;
         }
-        String lower = normalized.toLowerCase(Locale.ROOT);
         for (Map.Entry<String, ServerEntry> entry : servers.entrySet()) {
             ServerEntry other = entry.getValue();
-            if (lower.equals(entry.getKey().toLowerCase(Locale.ROOT))
-                    || (other.displayName() != null && lower.equals(other.displayName().toLowerCase(Locale.ROOT)))
+            if (sameIgnoringCase(entry.getKey(), normalized)
+                    || sameIgnoringCase(other.displayName(), normalized)
                     || containsIgnoreCase(other.aliases(), normalized)) {
                 return MutationStatus.ALIAS_CONFLICT;
             }
@@ -820,15 +829,12 @@ public final class TptoConfigManager {
             return null;
         }
         String trimmed = input.trim();
-        try {
-            TptoAddress address = TptoAddress.parse(trimmed);
-            String formatted = address.format();
+        String formatted = addressForm(trimmed);
+        if (formatted != null) {
             String key = findAddressKey(servers, formatted);
             if (key != null) {
                 return new ResolvedServer(key, servers.get(key));
             }
-        } catch (IllegalArgumentException ignored) {
-            // 不是地址，继续按标识/展示名查找
         }
         for (Map.Entry<String, ServerEntry> entry : servers.entrySet()) {
             if (containsIgnoreCase(entry.getValue().aliases(), trimmed)) {
@@ -837,56 +843,95 @@ public final class TptoConfigManager {
         }
         for (Map.Entry<String, ServerEntry> entry : servers.entrySet()) {
             String display = entry.getValue().displayName();
-            if (display != null && display.equalsIgnoreCase(trimmed)) {
+            if (sameIgnoringCase(display, trimmed)) {
                 return new ResolvedServer(entry.getKey(), entry.getValue());
             }
         }
         return null;
     }
 
-    /** 全局名称唯一性：展示名之间、标识之间、展示名与标识交叉，均忽略大小写 */
-    static void validateNames(Map<String, ServerEntry> servers) {
-        Map<String, String> displayOwners = new HashMap<>();
-        Map<String, String> aliasOwners = new HashMap<>();
-        Set<String> addresses = new HashSet<>();
-        for (String address : servers.keySet()) {
-            addresses.add(address.toLowerCase(Locale.ROOT));
+    /** 候选快照的统一校验：条目结构、地址唯一性及名称全局唯一性。 */
+    static void validateCandidate(Map<String, ServerEntry> servers) {
+        if (servers == null) {
+            throw new IllegalArgumentException("server list is null");
         }
+        Map<String, String> displayOwners = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        Map<String, String> aliasOwners = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        Set<String> addresses = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (Map.Entry<String, ServerEntry> entry : servers.entrySet()) {
-            String display = entry.getValue().displayName();
-            if (display == null) {
-                continue;
+            String addressKey = entry.getKey();
+            ServerEntry server = entry.getValue();
+            if (addressKey == null || server == null) {
+                throw new IllegalArgumentException("server address and entry are required");
             }
-            String lower = display.toLowerCase(Locale.ROOT);
-            if (addresses.contains(lower)) {
-                throw new IllegalArgumentException("display name '" + display + "' of server '"
-                        + entry.getKey() + "' conflicts with a server address");
+            TptoAddress.validateHost(server.host());
+            if (server.port() < 1 || server.port() > 65535) {
+                throw new IllegalArgumentException("server '" + addressKey + "': port out of range 1-65535");
             }
-            String previous = displayOwners.putIfAbsent(lower, entry.getKey());
-            if (previous != null) {
-                throw new IllegalArgumentException("duplicate display name '" + display
-                        + "' (servers '" + previous + "' and '" + entry.getKey() + "')");
+            String address = TptoAddress.format(server.host(), server.port());
+            if (!addressKey.equals(address)) {
+                throw new IllegalArgumentException("server key '" + addressKey
+                        + "' does not match address '" + address + "'");
             }
-        }
-        for (Map.Entry<String, ServerEntry> entry : servers.entrySet()) {
-            for (String alias : entry.getValue().aliases()) {
-                String lower = alias.toLowerCase(Locale.ROOT);
-                if (displayOwners.containsKey(lower)) {
-                    throw new IllegalArgumentException("alias '" + alias + "' of server '"
-                            + entry.getKey() + "' conflicts with a display name");
+            if (!addresses.add(address)) {
+                throw new IllegalArgumentException("duplicate server address '" + address + "'");
+            }
+            String display = server.displayName();
+            if (display != null) {
+                String error = validateDisplayName(display, addressKey);
+                if (error != null) {
+                    throw new IllegalArgumentException(error);
                 }
-                String previous = aliasOwners.putIfAbsent(lower, entry.getKey());
+                String previous = displayOwners.putIfAbsent(display, addressKey);
+                if (previous != null) {
+                    throw new IllegalArgumentException("duplicate display name '" + display
+                            + "' (servers '" + previous + "' and '" + addressKey + "')");
+                }
+            }
+            for (String alias : server.aliases()) {
+                if (!isValidAlias(alias)) {
+                    throw new IllegalArgumentException("server '" + addressKey + "': invalid alias '"
+                            + alias + "' (ASCII [0-9A-Za-z_.+-])");
+                }
+                String previous = aliasOwners.putIfAbsent(alias, addressKey);
                 if (previous != null) {
                     throw new IllegalArgumentException("duplicate alias '" + alias
-                            + "' (servers '" + previous + "' and '" + entry.getKey() + "')");
+                            + "' (servers '" + previous + "' and '" + addressKey + "')");
                 }
             }
+        }
+        for (Map.Entry<String, String> display : displayOwners.entrySet()) {
+            String address = addressForm(display.getKey());
+            if (address != null && addresses.contains(address)) {
+                throw new IllegalArgumentException("display name '" + display.getKey() + "' of server '"
+                        + display.getValue() + "' conflicts with a server address");
+            }
+        }
+        for (Map.Entry<String, String> alias : aliasOwners.entrySet()) {
+            String displayOwner = displayOwners.get(alias.getKey());
+            if (displayOwner != null) {
+                throw new IllegalArgumentException("alias '" + alias.getKey() + "' of server '"
+                        + alias.getValue() + "' conflicts with the display name of server '"
+                        + displayOwner + "'");
+            }
+        }
+    }
+
+    /** 展示名也可能被传送命令解释为地址，例如含前导零的端口。 */
+    private static String addressForm(String input) {
+        if (input == null) {
+            return null;
+        }
+        try {
+            return TptoAddress.parse(input).format();
+        } catch (IllegalArgumentException ignored) {
+            return null;
         }
     }
 
     static String findAddressKey(Map<String, ServerEntry> servers, String address) {
         for (String key : servers.keySet()) {
-            if (key.equalsIgnoreCase(address)) {
+            if (sameIgnoringCase(key, address)) {
                 return key;
             }
         }
@@ -900,7 +945,7 @@ public final class TptoConfigManager {
         if (second == null) {
             return first;
         }
-        if (first.equalsIgnoreCase(second)) {
+        if (sameIgnoringCase(first, second)) {
             return first;
         }
         throw new IllegalArgumentException("address '" + address + "' has conflicting display names '"
@@ -912,11 +957,15 @@ public final class TptoConfigManager {
             return false;
         }
         for (String value : values) {
-            if (value.equalsIgnoreCase(needle)) {
+            if (sameIgnoringCase(value, needle)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean sameIgnoringCase(String first, String second) {
+        return first != null && second != null && String.CASE_INSENSITIVE_ORDER.compare(first, second) == 0;
     }
 
     private static int indexOfIgnoreCase(List<String> values, String needle) {
@@ -924,7 +973,7 @@ public final class TptoConfigManager {
             return -1;
         }
         for (int i = 0; i < values.size(); i++) {
-            if (values.get(i).equalsIgnoreCase(needle)) {
+            if (sameIgnoringCase(values.get(i), needle)) {
                 return i;
             }
         }

@@ -196,6 +196,52 @@ class TptoConfigManagerTest {
     }
 
     @Test
+    void v3InvalidDisplayNamesRejectMigrationBeforeV4Write() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        JsonObject servers = new JsonObject();
+        JsonObject data = new JsonObject();
+        data.add("servers", servers);
+
+        for (String display : List.of("x".repeat(65), "bad\"name", "bad\u0001name")) {
+            servers.add("legacy", serverJson(HOST, 25565, display));
+            write(file, envelope(3, data).toString());
+            byte[] before = Files.readAllBytes(file);
+
+            TptoConfigManager.TptoStore store = newStore(file);
+            store.loadInitial();
+
+            assertEquals(0, count(store));
+            assertEquals(TptoConfigManager.ReloadResult.Status.INVALID, store.reloadFromDisk().status());
+            assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 25566));
+            assertEquals(3, readRoot(file).get("version").getAsInt());
+            assertArrayEquals(before, Files.readAllBytes(file));
+            assertEquals(0, backups(temp).size());
+        }
+    }
+
+    @Test
+    void v3DisplayNameEquivalentToAnotherAddressRejectsMigration() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        JsonObject servers = new JsonObject();
+        servers.add("first", serverJson("a.example.com", 25565, HOST + ":025566"));
+        servers.add("second", serverJson(HOST, 25566, null));
+        JsonObject data = new JsonObject();
+        data.add("servers", servers);
+        write(file, envelope(3, data).toString());
+        byte[] before = Files.readAllBytes(file);
+
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+
+        assertEquals(0, count(store));
+        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID, store.reloadFromDisk().status());
+        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 25567));
+        assertEquals(3, readRoot(file).get("version").getAsInt());
+        assertArrayEquals(before, Files.readAllBytes(file));
+        assertEquals(0, backups(temp).size());
+    }
+
+    @Test
     void v3DuplicateAddressMergesAliasesAndRejectsDisplayConflict() throws IOException {
         Path file = temp.resolve("tpto.json");
         write(file, "{\"version\":3,\"data\":{\"servers\":{"
@@ -321,6 +367,10 @@ class TptoConfigManagerTest {
                         + "\",\"port\":\"25565\"}]}}").status());
 
         assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
+                reloadOf(file, "{\"version\":4,\"data\":{\"servers\":[{\"host\":\"" + HOST
+                        + "\",\"port\":4294992861}]}}").status());
+
+        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID,
                 reloadOf(file, "{\"version\":4,\"data\":{\"servers\":[{\"host\":\" \",\"port\":25565}]}}")
                         .status());
 
@@ -410,6 +460,54 @@ class TptoConfigManagerTest {
         assertEquals(1, count(store));
     }
 
+    @Test
+    void addingAddressUsedAsDisplayNamePreservesReloadableList() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+        String originalAddress = HOST + ":25565";
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert(HOST, 25565));
+
+        for (String display : List.of("I.Example.com:25565", "I.Example.com:025565", "İ.Example.com:25565")) {
+            assertEquals(TptoConfigManager.MutationStatus.OK, store.setDisplay(originalAddress, display));
+            byte[] before = Files.readAllBytes(file);
+
+            assertEquals(TptoConfigManager.MutationStatus.ADDRESS_DISPLAY_CONFLICT,
+                    store.insert("i.example.com", 25565));
+            assertEquals(originalAddress, store.resolve(display).address());
+            assertArrayEquals(before, Files.readAllBytes(file));
+            assertEquals(TptoConfigManager.ReloadResult.Status.OK, store.reloadFromDisk().status());
+            TptoConfigManager.TptoStore restarted = newStore(file);
+            restarted.loadInitial();
+            assertEquals(1, count(restarted));
+            assertEquals(originalAddress, restarted.resolve(display).address());
+        }
+    }
+
+    @Test
+    void settingAddressEquivalentDisplayNameIsRejectedOnMutationAndReload() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+        String originalAddress = HOST + ":25565";
+        String display = "I.Example.com:025565";
+
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert(HOST, 25565));
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert("i.example.com", 25565));
+        byte[] before = Files.readAllBytes(file);
+        assertEquals(TptoConfigManager.MutationStatus.DISPLAY_CONFLICT, store.setDisplay(originalAddress, display));
+        assertArrayEquals(before, Files.readAllBytes(file));
+
+        write(file, envelope(4, v4Data(
+                serverJson(HOST, 25565, display),
+                serverJson("i.example.com", 25565, null))).toString());
+        byte[] conflicting = Files.readAllBytes(file);
+        assertEquals(TptoConfigManager.ReloadResult.Status.INVALID, store.reloadFromDisk().status());
+        assertEquals(2, count(store));
+        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 25566));
+        assertArrayEquals(conflicting, Files.readAllBytes(file));
+    }
+
     // ===== bad files / reload / future version =====
 
     @Test
@@ -422,6 +520,34 @@ class TptoConfigManagerTest {
         assertEquals(0, count(store));
         assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 25566));
         assertArrayEquals(before, Files.readAllBytes(file));
+    }
+
+    @Test
+    void oversizedVersionKeepsActiveListAndFileWriteProtected() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        TptoConfigManager.TptoStore store = newStore(file);
+        store.loadInitial();
+        assertEquals(TptoConfigManager.MutationStatus.OK, store.insert(HOST, 25565));
+
+        write(file, "{\"version\":4294967300,\"data\":{\"servers\":[]}}");
+        byte[] before = Files.readAllBytes(file);
+        assertEquals(TptoConfigManager.ReloadResult.Status.FUTURE_VERSION, store.reloadFromDisk().status());
+        assertEquals(1, count(store));
+        assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 25566));
+        assertArrayEquals(before, Files.readAllBytes(file));
+    }
+
+    @Test
+    void nonIntegerAndNegativeVersionsKeepExistingFile() throws IOException {
+        Path file = temp.resolve("tpto.json");
+        for (String version : List.of("0", "-1", "4.5", "\"4\"")) {
+            write(file, "{\"version\":" + version + ",\"data\":{\"servers\":[]}}");
+            byte[] before = Files.readAllBytes(file);
+            TptoConfigManager.TptoStore store = newStore(file);
+            assertEquals(TptoConfigManager.ReloadResult.Status.INVALID, store.reloadFromDisk().status());
+            assertEquals(TptoConfigManager.MutationStatus.WRITE_PROTECTED, store.insert(HOST, 25565));
+            assertArrayEquals(before, Files.readAllBytes(file));
+        }
     }
 
     @Test

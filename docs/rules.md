@@ -742,7 +742,7 @@
 | **参考选项** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **分类** | `PRIMARYUAN`, `COMMAND` |
 
-规则关闭时两棵命令整棵不可见。`/tpto` 权限由 `serverTransfer` 设置，`/tptoset` 还要求管理员权限（等级 4）。一条服务器记录对应一个地址和端口（数据版本 3，旧多线路文件加载时自动扁平化并备份）。**目标服必须在 `server.properties` 开启 `accepts-transfers=true`**，否则转移连接会被目标服以 `transfers_disabled` 踢出。服务器列表存于 `config/carpet-pry-addition/tpto.json`（跟随服务器，不随存档迁移）。完整语法与行为见[命令文档](commands.md#tpto---跨服传送)。
+规则关闭时两棵命令整棵不可见。`/tpto` 权限由 `serverTransfer` 设置，`/tptoset` 还要求管理员权限（等级 4）。一条服务器记录包含一个地址和端口，并可有展示名与多个标识。数据版本为 4，v1–v3 加载时迁移并备份。**目标服必须在 `server.properties` 开启 `accepts-transfers=true`**，否则转移连接会被目标服以 `transfers_disabled` 踢出。服务器列表存于 `config/carpet-pry-addition/tpto.json`（跟随服务器，不随存档迁移）。完整语法与行为见[命令文档](commands.md#tpto---跨服传送)。
 
 ---
 

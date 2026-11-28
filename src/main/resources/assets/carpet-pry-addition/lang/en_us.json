@@ -381,6 +381,7 @@
   "carpetprimaryuan.command.tptoset.add_usage": "§cUsage: /tptoset addserver <address:port>",
   "carpetprimaryuan.command.tptoset.added": "§aAdded server %s",
   "carpetprimaryuan.command.tptoset.duplicate_address": "§cAddress '%s' already exists",
+  "carpetprimaryuan.command.tptoset.address_display_conflict": "§cAddress '%s' is already used as a display name",
   "carpetprimaryuan.command.tptoset.display_usage": "§cUsage: /tptoset display <address:port> [displayName]",
   "carpetprimaryuan.command.tptoset.display_set": "§aDisplay name for %s set to %s",
   "carpetprimaryuan.command.tptoset.display_cleared": "§aDisplay name cleared for %s; showing the address",

@@ -1112,7 +1112,7 @@ Admins (permission level 4). While the rule is off the whole tree is hidden; com
 | Subcommand | Description |
 |------------|-------------|
 | `/tptoset` | Shows configured servers (display name, address, aliases), each row with a clickable `[remove]` |
-| `/tptoset addserver <address:port>` | Registers an address only (address is the primary key; duplicates are rejected); accepts domains, IPv4, `[IPv6]:port` and localhost |
+| `/tptoset addserver <address:port>` | Registers an address. It must be distinct from existing addresses and display names. Accepts domains, IPv4, `[IPv6]:port` and localhost. |
 | `/tptoset display <address:port> [displayName]` | Sets the display name; omitting it clears the name and falls back to the address. Display names may contain Chinese and spaces, 1-64 characters, unique ignoring case |
 | `/tptoset alias <displayName\|address:port\|alias> <alias>` | Adds an alias to the target server; repeatable, so one server may have many aliases. Aliases use ASCII `[0-9A-Za-z_.+-]`, are globally unique ignoring case, and may not collide with display names or addresses |
 | `/tptoset unalias <displayName\|address:port\|alias> <alias>` | Removes one alias without deleting the server |
@@ -1139,9 +1139,9 @@ Admins (permission level 4). While the rule is off the whole tree is hidden; com
 }
 ```
 
-Migration: a v3 English key becomes an alias and `displayName` is preserved; multiple old records for the same address are merged with their aliases unioned, and differing non-empty display names reject the load. v1/v2 files are first flattened to a single address as before, then migrated the same way. The original file is backed up as `tpto.json.pre-v4-<timestamp>-<n>.bak` before the first write.
+Migration accepts data versions 1-4. A v3 English key becomes an alias and `displayName` is trimmed and preserved. Multiple old records for the same address are merged with their aliases unioned, and differing non-empty display names reject the load. The whole legacy file is rejected if any display name is longer than 64 characters, contains a control character or double quote, is equivalent to an address, or collides with another display name or alias. v1/v2 files are first flattened to a single address as before, then migrated the same way. The original file is backed up as `tpto.json.pre-v4-<timestamp>-<n>.bak` before the first write.
 
-Hand edits must obey: `servers` must exist and be an array; `host` a string and `port` an integer 1-65535; `displayName` an optional string; `aliases` an optional string array; addresses, display names and aliases must not duplicate or collide ignoring case. Legacy `lines`/`defaultLine`/`playerLines` in a v4 file or a newer format are rejected and writes pause until a successful reload after fixing.
+Hand edits must obey these rules. `version` is a decimal integer from 1 to 4, `servers` must exist and be an array, `host` is a string, `port` is an integer from 1 to 65535, `displayName` is an optional string, and `aliases` is an optional string array. Addresses, display names and aliases must not duplicate or collide ignoring case. Legacy `lines`/`defaultLine`/`playerLines`, an invalid version, or a newer version are rejected and writes pause until a successful reload after fixing.
 
 #### Examples
 

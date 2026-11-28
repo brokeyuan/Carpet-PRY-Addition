@@ -213,6 +213,8 @@ public class TptoCommand {
             }
             case DUPLICATE_ADDRESS -> source.sendFailure(ServerI18n.tr(
                     "carpetprimaryuan.command.tptoset.duplicate_address", address.format()));
+            case ADDRESS_DISPLAY_CONFLICT -> source.sendFailure(ServerI18n.tr(
+                    "carpetprimaryuan.command.tptoset.address_display_conflict", address.format()));
             case WRITE_PROTECTED -> source.sendFailure(
                     ServerI18n.tr("carpetprimaryuan.command.tptoset.write_protected"));
             default -> source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.save_failed"));
