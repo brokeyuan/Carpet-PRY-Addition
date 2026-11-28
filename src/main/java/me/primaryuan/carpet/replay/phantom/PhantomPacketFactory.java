@@ -2,9 +2,11 @@ package me.primaryuan.carpet.replay.phantom;
 
 import me.primaryuan.carpet.mixins.rule.playerReplay.AnimateAccessor;
 import me.primaryuan.carpet.mixins.rule.playerReplay.RotateHeadAccessor;
+import me.primaryuan.carpet.mixins.rule.playerReplay.TeleportEntityAccessors;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
+import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import sun.misc.Unsafe;
 
 /**
@@ -92,10 +94,9 @@ public final class PhantomPacketFactory
         }
         try
         {
-            Class<?> cls = Class.forName("net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket");
-            Object packet = UNSAFE.allocateInstance(cls);
-            me.primaryuan.carpet.mixins.rule.playerReplay.TeleportEntityAccessors acc =
-                    (me.primaryuan.carpet.mixins.rule.playerReplay.TeleportEntityAccessors) packet;
+            ClientboundTeleportEntityPacket packet = (ClientboundTeleportEntityPacket)
+                    UNSAFE.allocateInstance(ClientboundTeleportEntityPacket.class);
+            TeleportEntityAccessors acc = (TeleportEntityAccessors) (Object) packet;
             acc.pry$setId(entityId);
             acc.pry$setX(x);
             acc.pry$setY(y);
@@ -103,7 +104,7 @@ public final class PhantomPacketFactory
             acc.pry$setYRot((byte) (int) (yaw * 256f / 360f));
             acc.pry$setXRot((byte) (int) (pitch * 256f / 360f));
             acc.pry$setOnGround(false);
-            return (Packet<?>) packet;
+            return packet;
         }
         catch (Exception e)
         {
