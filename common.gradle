@@ -1,6 +1,23 @@
 final int mcVersion = project.mcVersion
 final boolean unobfuscated = mcVersion >= 26_00_00
 
+if (mcVersion >= 26_02_00) {
+	repositories {
+		exclusiveContent {
+			forRepository {
+				maven {
+					// Loom 1.15.3 skips its group-wide Central rule when this name already exists.
+					name = 'MavenCentralLWJGL'
+					url = 'https://libraries.minecraft.net/'
+				}
+			}
+			filter {
+				includeVersionByRegex('org[.]lwjgl', 'lwjgl-freetype', '.+-mojang-.+')
+			}
+		}
+	}
+}
+
 apply plugin: 'maven-publish'
 apply plugin: unobfuscated ? 'net.fabricmc.fabric-loom' : 'net.fabricmc.fabric-loom-remap'
 apply plugin: 'com.replaymod.preprocess'
