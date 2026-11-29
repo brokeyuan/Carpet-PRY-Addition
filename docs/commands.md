@@ -1,7 +1,7 @@
 # 命令文档
 
 > **Mod ID**: carpet-pry-addition  
-> **版本**: 1.3.1
+> **版本**: 1.3.4
 
 ---
 
@@ -19,7 +19,6 @@
 - [假人持续清空背包](#假人持续清空背包)
 - [/player sendto - 假人背包链接](#player-sendto---假人背包链接)
 - [/player brain - 假人脑子](#player-brain---假人脑子)
-- [/fakeclone - 同UUID假人分身](#fakeclone---同uuid假人分身)
 - [玩家随地大小变](#玩家随地大小变)
   - [/scale](#scale---玩家大小调节)
 - [骑乘权限命令](#骑乘权限命令)
@@ -35,7 +34,6 @@
 - [/fakegame - 假游戏](#fakegame---假游戏)
 - [/timer - 计时器](#timer---计时器)
 - [/countdown - 旧版倒计时（兼容入口）](#countdown---旧版倒计时兼容入口)
-- [/chatpunish - 聊天惩罚](#chatpunish---聊天惩罚)
 - [/magicbrush - 神笔马良](#magicbrush---神笔马良)
 
 ---
@@ -78,7 +76,7 @@
 #### 工作流程
 
 1. 构建假人名：别名（如有）或玩家名 + `_` + 站点名，总长不超过 16 字符——玩家名按剩余空间动态截断（别名最多 10 字符，站点名必须完整保留；站点过长时玩家名部分为空）
-2. 执行 Carpet TIS Addition 的 `/player <假人名> rejoin`，将站点假人恢复到下线时的位置和朝向。兼容同时开启 `fakePlayerClones`
+2. 执行 Carpet TIS Addition 的 `/player <假人名> rejoin`，将站点假人恢复到下线时的位置和朝向。
 3. 轮询等待假人上线（最多 10 秒）
 4. 按站点级右键次数（未设置则使用全局默认值）循环执行 `/player <假人名> use`（传送者操控假人右键末影珍珠），每次间隔 0.5 秒
 5. 等待 3 秒让传送完成
@@ -503,42 +501,6 @@
 - 假人死亡、下线或被 `/player <name> kill`
 
 卸载后假人恢复静止木桩状态，无任何残留实体或状态（模块不生成任何额外实体）。
-
----
-
-## /fakeclone - 同UUID假人分身
-
-`fakePlayerClones` 规则开启时可用（等级 2+）。多个真正的 Carpet 假人共享同一 UUID 与皮肤同时在线，独立位置/Entity ID，整组共享背包，真实参与区块加载。
-
-### 命令语法
-
-```
-/fakeclone list                          列出全部分身组
-/fakeclone status <name>                 单组详情（cloneId/EntityId/位置/维度）
-/fakeclone spawn <name>                  为该身份再生成一个分身（等价 /player <name> spawn）
-/fakeclone kill <name>                   全组正常退出（非死亡、不掉落），并存档组快照
-/fakeclone kill <name> <cloneId>         指定单个分身正常退出，组与共享库存继续运行
-/fakeclone rejoin <name>                 按快照恢复整组数量/维度/位置/背包
-/fakeclone select <name> <cloneId>       定位指定分身（回显 EntityId 与坐标）
-/fakeclone action <action>               对全部分身执行动作（按 cloneId 顺序结算）
-/fakeclone action <action> <name>        对该组全部分身执行动作
-/fakeclone action <action> <name> <id>   对指定分身执行动作
-```
-
-可用动作：`stop` `drop` `dropstack` `swaphands` `jump` `use` `attack` `sneak` `unsneak` `slot1`~`slot9`（复用 Carpet ActionPack；`slotN` 对应快捷栏第 N 格，动作状态与选中槽按分身独立维护，无全局选中态）
-
-### 补全
-
-组名按前缀补全；选定组后的 `cloneId` 只列出该组当前在线编号。
-
-### 说明
-
-- `/player <name> spawn` 对已建组的身份每执行一次新增一个分身，不再提示"已在线"；普通假人不受影响。
-- 分身退出前把每成员维度/坐标/朝向/游戏模式写入 `<存档>/playerdata/<name>-clones.json`；共享背包走主实例原版 playerdata（含全部数据组件），重启后 `rejoin` 仍可恢复。
-- 同 UUID 真人在线期间 `spawn`/`rejoin` 被拒绝；仍有在线/退出中成员时 `carpet fakePlayerClones false` 被拒绝，先整组退出。
-- `rejoin` 前校验快照与全部维度；在线/退出中的组拒绝重复恢复，任一成员创建失败只撤销本次新增，不留半组。
-- `give`/`clear`/`item`/`enchant`/`loot` 对同组按账号只执行一次；`tp`/`execute`/`effect` 等身体命令仍按实体逐个执行。
-- `#cloneId` 组内从 1 递增、不回收复用；快照保存编号，重启恢复后 `cloneId` 与显示 UUID 不变。
 
 ---
 
@@ -1163,47 +1125,6 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 - 局内专用攻击与换手只在对应场次、阶段和有效参与者范围内接管；本局成员之间的攻击即使被拒绝也会消费，不回落真实伤害；局外玩家之间仍是原版 PVP。
 - 局内临时能力只使用已开启规则或管理员总开关允许的局部适配；退出、淘汰、掉线、跨维度、结束、规则关闭和停服都会清理本局添加的效果。
 - 结果在结束瞬间冻结；已完成成绩退出后仍保留，未完成退出记弃权并保留得分，不授予本局胜场。排行榜按游戏与全部影响可比性的设置分榜，使用 UUID 与在线名字快照，取消局不记正常胜负，同局只入账一次。
-
-## /chatpunish - 聊天惩罚
-
-> **所属规则**：`chatPunishment`
-
-### 语法
-
-```
-/chatpunish set <玩家> <模式> [时长]
-/chatpunish clear <玩家>
-/chatpunish list
-```
-
-`<模式>` 为 `mute` / `tape` / `cat` / `idiot` / `censor` / `villager` / `stutter` / `reverse` 之一（字面量，自动补全）。`[时长]` 为 `数字+s/m/h/d`（如 `10m`、`1h`、`1d`），缺省永久；到期自动解除，按真实时间计算。
-
-### 权限
-
-- 由 `chatPunishment` 设置权限。仅限管理员时可设为 `4`
-- 规则 `chatPunishment` 关闭时整棵命令树隐藏
-
-### 功能描述
-
-对指定玩家的公共聊天施加惩罚，每名玩家同时只生效一种模式，再次 `set` 直接覆盖。八种模式的效果与示例见[规则文档](rules.md#chatpunishment---聊天惩罚)。禁言模式下公共消息不再广播，发送者收到「你已被禁言」提示；其余模式把默认聊天显示替换为转换后的文本。签名原文仍随消息保留，客户端开启安全聊天或查看修改标记时可能看到原文，本规则不承诺内容保密或过滤。
-
-玩家名走原版档案解析（同 /ban）：在线自动补全，离线玩家经档案缓存解析 UUID，未知玩家由原版报错，不凭猜测建档。惩罚按 UUID 存于 `<存档>/carpet-pry-addition/chatpunish.json`，重启与重连不丢失；到期读取时惰性判定，落盘时清理。
-
-不影响玩家的命令、私聊与系统消息；规则关闭时不改聊天、不清记录。
-
-### 相关规则
-
-**chatPunishment** - 开关整体功能；关闭时命令隐藏、已存惩罚保留（重新开启后未到期者继续生效）。
-
-### 使用示例
-
-```
-/chatpunish set Steve tape            # Steve 的聊天固定为胶带文本（永久）
-/chatpunish set Steve cat 1h          # Steve 的聊天追加 喵~，1 小时后自动解除
-/chatpunish set Steve mute 30m        # 禁言 30 分钟
-/chatpunish list                      # 查看未到期惩罚（名称、模式、剩余时间或永久）
-/chatpunish clear Steve               # 解除 Steve 的惩罚
-```
 
 ## 玩家回放命令
 

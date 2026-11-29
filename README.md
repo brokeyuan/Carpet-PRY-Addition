@@ -11,7 +11,7 @@
 
 ## 简介
 
-**Carpet-PRY-Addition** 是一个基于 [Fabric Carpet](https://github.com/gnembon/fabric-carpet) 的服务端扩展模组，主要为 PRY 服务器（Primaryuan Server）开发，在客户端安装时能增加使用体验。新增 **43 条**主规则（另含 2 项配套规则）和 **22 个**根命令（另含 /fg 别名及 /player 子命令扩展），涵盖假人管理增强、玩家缩放、服务器管理、模组兼容性修复、功能移植、玩家交互和生存特性扩展。
+**Carpet-PRY-Addition** 是一个基于 [Fabric Carpet](https://github.com/gnembon/fabric-carpet) 的服务端扩展模组，主要为 PRY 服务器（Primaryuan Server）开发，在客户端安装时能增加使用体验。新增 **41 条**主规则（另含 2 项配套规则）和 **20 个**根命令（另含 /fg 别名及 /player 子命令扩展），涵盖假人管理增强、玩家缩放、服务器管理、模组兼容性修复、功能移植、玩家交互和生存特性扩展。
 
 服务端功能默认关闭，客户端的 `ridingPlayersClientInteract` 默认开启。启用所需规则和 `pryPanel` 后，输入 `/pry` 打开总面板。计时器和神笔马良也可直接用 `/timer` 和 `/magicbrush` 打开。
 
@@ -88,7 +88,6 @@
 - `fakePlayerSendto`：`/player sendto` 建立假人间单向背包物品流
 
 - `fakePlayerBrain`：`/player <name> brain` 为假人注入 24 种原版生物式 AI（僵尸/骷髅/猪灵/狼/末影人/村民农民/悦灵/狐狸/女巫/铜傀儡…），纯服务端、零额外实体；支持中文名、`keep` 在本次服务器运行内重上保持与名牌后缀着色；`brain team` 战斗队伍实现跨模式敌我分组
-- `fakePlayerClones`：同 UUID 假人分身——多个真正的 Carpet 假人共享同一身份与皮肤同时在线，独立位置/Entity ID、整组槽位级共享背包（原地消耗不复制）、真实区块加载；spawn 增量 / kill 全组退出 / rejoin 跨重启恢复，真人登录保护
 
 - `playerReplay`：通过 `/playerrecord` 录制自己或受邀玩家，通过 `/playereplay` 召唤幻影按共同时间轴重演。支持准备页选人、管理员直接录制、公开/私有访问与独立观看实例；幻影纯数据包、不改动世界；停服保存并结束，崩溃只恢复最近检查点
 - `fakePlayerScript`：从录像中选择参与者，把其操作交给自动召唤的 Carpet 假人重演（不复制结果、不寻路、轮内不纠偏）；离线空档顺接、片段边界重建基线；自动下线、次数/无限循环、轮间回起点；1.21/1.21.1 仅骑乘输入需 force
@@ -109,7 +108,6 @@
 - `peacefulPlayers`：`/pvp` 按玩家开关 PVP，`@a` 为全服总开关
 - `patPatPlayers`：右键真人玩家头部产生爱心、轻响与短暂蹲起（`true` 随手摸，`sneak` 潜行摸）；`/patnod off` 可拒绝被摸
 - `whoCalledMe`：聊天点名时用提示音与标题提醒，自己提到自己也生效；`mention` 仅匹配 @名字。`whoCalledMeSound` 与 `whoCalledMeHighlight` 控制音效和颜色
-- `chatPunishment`：`/chatpunish` 聊天惩罚——禁言/胶带/猫娘/呆子/屏蔽词/村民/结巴/反转八种模式（每玩家一种，支持限时），按 UUID 与真实时间持久化，只改写公共聊天显示，不影响命令与私聊
 - `clickThrough`：右键墙告示牌/挂墙木牌/展示框/画等直接打开背后贴挂的容器（潜行保持原版交互）
 
 ### 生存功能

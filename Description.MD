@@ -1,4 +1,4 @@
-Carpet PRY Addition is a server-side Fabric extension for the [fabric-carpet](https://github.com/gnembon/fabric-carpet) mod, developed for the **Primaryuan Server**. It adds 43 main Carpet rules (plus 2 companion rules) and 22 root commands (plus the `/fg` alias and `/player` extensions) covering bug fixes, fake player enhancements, player interaction, and survival gameplay expansion.
+Carpet PRY Addition is a server-side Fabric extension for the [fabric-carpet](https://github.com/gnembon/fabric-carpet) mod, developed for the **Primaryuan Server**. It adds 41 main Carpet rules (plus 2 companion rules) and 20 root commands (plus the `/fg` alias and `/player` extensions) covering bug fixes, fake player enhancements, player interaction, and survival gameplay expansion.
 
 ---
 
@@ -79,10 +79,6 @@ Use `/player <name> dropall` (or `dropall once`) to empty the inventory immediat
 
 Adds a `/player <name> sendto <target>` sub-command creating a one-way item flow between fake players: one stack is transferred per trigger, round-robin across multiple targets, and the source buffers items when a target is full. The same pace modifiers as dropall are supported; `sendto stop` removes all links. Links live in memory only and do not survive restarts.
 
-### Fake Player Clones (`fakePlayerClones`)
-
-Lets multiple real Carpet fake players share one UUID and skin online simultaneously. Each clone keeps its own entity ID, position and dimension; the group shares one slot-level authoritative inventory (in-place consumption and same-tick edits never duplicate); clones genuinely load chunks and count for mob spawning. `/player <name> spawn` adds a clone per invocation, `/fakeclone kill|rejoin <name>` exits/restores the whole group, snapshots survive restarts, and same-UUID real players are protected.
-
 ### Fake Player Brain (`fakePlayerBrain`)
 
 Give fake players one of 24 mob behavior modes with `/player <name> brain <mode>`. They keep their player body and inventory; no extra entities or items are created. Supports CJK mode names, colored name suffixes and `keep` for rejoins during the current server run.
@@ -129,10 +125,6 @@ Enables the `/pvp` command: each player can turn their own PVP on or off. Player
 ### Who Called Me (`whoCalledMe`)
 
 Naming a player in chat triggers three sounds and a title; self-mentions also work and fake players are excluded. Matching is case-insensitive, with longer names taking precedence; `mention` mode requires @name. `whoCalledMeSound` chooses the sound, and `whoCalledMeHighlight` chooses one of 16 colors, `rainbow` or `false` (default aqua).
-
-### Chat Punishment (`chatPunishment`)
-
-Admins can punish a player's public chat via `/chatpunish`, one mode per player with an optional duration (permanent by default): `mute` (cancels the broadcast, sender gets a notice), `tape` / `idiot` / `censor` / `villager` (fixed replacement texts), `cat` (appends `喵~`), `stutter` (deterministic syllable repeats) and `reverse` (grapheme-cluster reversal that keeps emoji intact). Punishments resolve players through the vanilla profile mechanism (same as /ban), are recorded by UUID in the world save and run on real time, so they survive restarts and relogs and lift automatically on expiry. Commands, private messages and system messages are unaffected; the rewrite goes through the vanilla ChatDecorator extension point and replaces the default display only, leaving chat signatures and the signed original intact.
 
 ### MiSide Subtitles (`textAnimation`)
 

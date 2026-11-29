@@ -63,7 +63,7 @@ public final class PryCommand {
 
     private static final List<String> QUICK_PAGES = List.of(
             "fakegame", "playerrecord", "playereplay", "playerscript", "tpto", "tpp", "timer", "magicbrush", "hat",
-            "scale", "playerhead", "text", "chatpunish", "tptoset", "fakeclone", "brain", "sendto", "dropall");
+            "scale", "playerhead", "text", "tptoset", "brain", "sendto", "dropall");
 
     private static final List<Page> PAGES = List.of(
             new Page("fakegame", "fakeGames", "fakegame"),
@@ -85,9 +85,6 @@ public final class PryCommand {
                     Link.run("/magicbrush on"), Link.run("/magicbrush off"), Link.run("/magicbrush status"),
                     Link.run("/magicbrush undo"), Link.run("/magicbrush redo"),
                     Link.input("/magicbrush color <color>", "/magicbrush color ")),
-            new Page("fakeclone", "fakePlayerClones", "fakeclone",
-                    Link.run("/fakeclone list"), Link.input("/fakeclone status <name>", "/fakeclone status "),
-                    Link.input("/fakeclone rejoin <name>", "/fakeclone rejoin ")),
             new Page("scale", "playerScale", "scale",
                     Link.run("/scale info"), Link.input("/scale set <value>", "/scale set "), Link.run("/scale reset")),
             new Page("pvp", "peacefulPlayers", "pvp",
@@ -97,8 +94,6 @@ public final class PryCommand {
             new Page("patnod", "patPatPlayers", "patnod", Link.run("/patnod on"), Link.run("/patnod off")),
             new Page("hat", "playerHat", "hat", Link.run("/hat")),
             new Page("text", "textAnimation", "text", Link.input("/text <target> <message>", "/text ")),
-            new Page("chatpunish", "chatPunishment", "chatpunish",
-                    Link.run("/chatpunish list"), Link.input("/chatpunish set <player>", "/chatpunish set ")),
             new Page("tptoset", "serverTransfer", "tptoset",
                     Link.run("/tptoset"), Link.input("/tptoset addserver <address:port>", "/tptoset addserver ")),
             new Page("brain", "fakePlayerBrain", "player player brain"),
@@ -184,7 +179,7 @@ public final class PryCommand {
             };
             MutableComponent section = switch (page.id()) {
                 case "hat" -> personal;
-                case "chatpunish", "tptoset" -> management;
+                case "tptoset" -> management;
                 default -> features;
             };
             String title = page.id().equals("hat") ? label("swap_hat") : page.title();

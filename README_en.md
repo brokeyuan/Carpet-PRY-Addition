@@ -11,7 +11,7 @@
 
 ## Introduction
 
-**Carpet-PRY-Addition** is a server-side Fabric extension for [Fabric Carpet](https://github.com/gnembon/fabric-carpet), developed for the **Primaryuan Server**; it also enhances the experience when installed client-side. It adds **43** main Carpet rules (plus 2 companion rules) and **22** root commands (plus the /fg alias and /player subcommands), covering fake player enhancements, player scaling, server management, mod compatibility fixes, ported features, player interactions, and survival gameplay expansion.
+**Carpet-PRY-Addition** is a server-side Fabric extension for [Fabric Carpet](https://github.com/gnembon/fabric-carpet), developed for the **Primaryuan Server**; it also enhances the experience when installed client-side. It adds **41** main Carpet rules (plus 2 companion rules) and **20** root commands (plus the /fg alias and /player subcommands), covering fake player enhancements, player scaling, server management, mod compatibility fixes, ported features, player interactions, and survival gameplay expansion.
 
 Server features are off by default. The client-side `ridingPlayersClientInteract` option defaults to on. Enable `pryPanel` to open the dashboard with `/pry`. Use `/timer` and `/magicbrush` to open their own panels.
 
@@ -88,7 +88,6 @@ Server features are off by default. The client-side `ridingPlayersClientInteract
 - `fakePlayerSendto`: `/player sendto` one-way inventory item flow between fake players
 
 - `fakePlayerBrain`: `/player <name> brain` injects 24 vanilla-mob-style AI modes into fake players (zombie/skeleton/piglin/wolf/enderman/villager-farmer/allay/fox/witch/copper-golem/...), pure server-side with zero extra entities; supports CJK names, `keep` across rejoins within the current server run and colored name suffixes; `brain team` adds cross-mode combat teams
-- `fakePlayerClones`: same-UUID fake player clones — multiple real Carpet fakes share one identity and skin online at once, with independent positions/entity IDs, a slot-level shared inventory (in-place consumption never duplicates) and genuine chunk loading; incremental spawn / group kill / rejoin across restarts, protected from real-player logins
 
 - `playerReplay`: record yourself or invited players with `/playerrecord` and summon phantoms with `/playereplay` on one shared timeline; preparation-page participant selection, admin direct recording, public/private access and independent viewer instances; packet-only phantoms never touch the world; normal shutdown saves and ends, crash recovery is checkpoint-only
 - `fakePlayerScript`: select one participant from a recording and let an auto-spawned Carpet fake player replay their operations (no result copying, no pathfinding, no in-round correction); offline gaps are concatenated and segment boundaries rebuild baselines; auto-offline, count/infinite rounds, inter-round return-to-start; 1.21/1.21.1 captures riding input only and needs force
@@ -109,7 +108,6 @@ Server features are off by default. The client-side `ridingPlayersClientInteract
 - `peacefulPlayers`: per-player `/pvp` toggles, `@a` as a server-wide switch
 - `patPatPlayers`: right-click another real player’s head for hearts, sound and a brief crouch (`true` freely, `sneak` while sneaking); opt out with `/patnod off`
 - `whoCalledMe`: notify named players by sound and title, including self-mentions; `mention` limits matching to @names. `whoCalledMeSound` and `whoCalledMeHighlight` control sound and color
-- `chatPunishment`: `/chatpunish` chat punishment — eight modes (mute/tape/cat/idiot/censor/villager/stutter/reverse, one per player, optional duration), persisted by UUID on real time; only the public chat display is rewritten, commands and private messages unaffected
 - `clickThrough`: right-click wall signs/item frames/paintings to open containers mounted directly behind them (sneak keeps vanilla interaction)
 
 ### Survival Features

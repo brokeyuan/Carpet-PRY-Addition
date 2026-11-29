@@ -72,7 +72,7 @@ public class WhoCalledMeHandler {
         ServerMessageEvents.CHAT_MESSAGE.register(WhoCalledMeHandler::onChatMessage);
         // 接入 Fabric 装饰事件而不是接管 MinecraftServer.getChatDecorator：
         // 后者会跳过 Fabric 自己的 RETURN 注入，旁路其他模组的装饰器。
-        // 样式阶段晚于内容阶段，看到的是 chatPunishment 等改写后的文本。
+        // 样式阶段晚于内容阶段，看到的是 其他内容装饰器处理后的文本。
         ServerMessageDecoratorEvent.EVENT.register(ServerMessageDecoratorEvent.STYLING_PHASE,
                 WhoCalledMeHandler::decorateChat);
         // 聊天装饰需要服务器实例（在线玩家名集合）；停服置空防悬挂引用
@@ -87,7 +87,7 @@ public class WhoCalledMeHandler {
             return;
         }
         boolean mentionMode = "mention".equals(mode);
-        // 优先看装饰后的显示文本：chatPunishment 等改写只写 unsignedContent，
+        // 优先看装饰后的显示文本：内容装饰器可能只更新 unsignedContent，
         // signedContent 仍是原文；按原文提醒会出现“已被替换掉的名字仍提醒”。
         Component unsigned = message.unsignedContent();
         String content = unsigned != null ? unsigned.getString() : message.signedContent();

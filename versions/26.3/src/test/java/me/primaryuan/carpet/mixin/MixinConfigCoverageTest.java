@@ -19,18 +19,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 版本 Mixin 配置覆盖检查：26.1.2/26.2 不应再用不完整独立配置遮蔽根模板，
- * 否则新主线的聊天惩罚与假人分身注册不会进入最终 JAR。检查在源码资源层执行，
- * 最终发布 JAR 的类存在性由构建后的 JAR 检查脚本复核。
+ * 检查所有版本的有效 Mixin 资源，并确保 26.1.2 和 26.2 继续继承根模板。
  */
 class MixinConfigCoverageTest {
 
     private static final Path ROOT_CONFIG =
             Path.of("src/main/resources/carpet-primaryuan.mixins.json");
-    private static final String CHAT_MIXIN =
-            "rule.chatPunishment.ServerGamePacketListenerMixin";
     private static final String BRAIN_PREFIX = "rule.fakePlayerBrain.";
-    private static final String CLONE_PREFIX = "rule.fakePlayerClones.";
     private static final String STANDING_ON_AIR_MIXIN =
             "rule.fixStandingOnAir.ServerGamePacketListenerMixin";
     private static final String SCALE_PLAYER_LOAD_MIXIN = "rule.playerScale.ServerPlayerMixin";
@@ -38,15 +33,12 @@ class MixinConfigCoverageTest {
     @Test
     void affectedVersionsInheritTheMainlineMixinSet() throws Exception {
         Set<String> root = readConfig(repoRoot().resolve(ROOT_CONFIG));
-        assertEquals(1, countPrefix(root, CHAT_PREFIX));
-        assertEquals(21, countPrefix(root, CLONE_PREFIX));
         assertEquals(4, countPrefix(root, BRAIN_PREFIX));
 
         for (String version : List.of("26.1.2", "26.2")) {
             Set<String> effective = effectiveConfig(repoRoot(), version);
             assertEquals(root, effective,
                     version + " 必须继承根模板，不得被不完整版本配置遮蔽");
-            assertTrue(effective.contains(CHAT_MIXIN), version + " 缺聊天惩罚入口");
             assertEquals(4, countPrefix(effective, BRAIN_PREFIX),
                     version + " 必须保留四个换脑 Mixin");
         }
@@ -71,14 +63,16 @@ class MixinConfigCoverageTest {
             Path config = configFor(root, version);
             if (Files.exists(config)) {
                 assertNoDuplicates(config);
-                assertTrue(readConfig(config).contains(SCALE_PLAYER_LOAD_MIXIN),
+                Set<String> mixins = readConfig(config);
+                assertFalse(mixins.stream().anyMatch(entry -> entry.startsWith("rule.fakePlayerClones.")
+                        || entry.startsWith("rule.chatPunishment.")), version + " 包含已归档功能 Mixin");
+                assertTrue(mixins.contains(SCALE_PLAYER_LOAD_MIXIN),
                         version + " 缺玩家读档后的缩放清理");
             }
         }
         assertNoDuplicates(root.resolve(ROOT_CONFIG));
     }
 
-    private static final String CHAT_PREFIX = "rule.chatPunishment.";
 
     private static Set<String> effectiveConfig(Path root, String version) throws Exception {
         return readConfig(configFor(root, version));

@@ -1,8 +1,8 @@
 # Carpet Pry Addition 规则文档
 
-> Mod ID: `carpet-pry-addition` | 版本: `1.3.1`
+> Mod ID: `carpet-pry-addition` | 版本: `1.3.4`
 >
-> 共 **43 条**主规则（`whoCalledMeSound` / `whoCalledMeHighlight` 为配套规则）
+> 共 **41 条**主规则（`whoCalledMeSound` / `whoCalledMeHighlight` 为配套规则）
 >
 > **提示：可以使用 `Ctrl+F` 快速查找自己想要的规则**
 
@@ -14,8 +14,7 @@
 | --- | --- |
 | `<存档>/carpet.conf` | Carpet 规则值与指令权限。使用 `/carpet setDefault` 持久化。 |
 | `config/carpet-pry-addition/` | 跨服目标 `tpto.json`、假游戏服务端预设与权限 `fake-games.json`、假游戏玩家偏好 `fake-game-preferences.json`。同一服务器的存档共用。 |
-| `<存档>/carpet-pry-addition/` | 珍珠站、PvP 和摸头偏好、聊天惩罚、假游戏战绩、神笔马良画布、录像及其检查点、缩放记录的有效批次（`player-scale.json`）。随存档迁移。 |
-| `<存档>/playerdata/` | 假人分身快照 `<玩家名>-clones.json` 与原版玩家数据。 |
+| `<存档>/carpet-pry-addition/` | 珍珠站、PvP 和摸头偏好、假游戏战绩、神笔马良画布、录像及其检查点、缩放记录的有效批次（`player-scale.json`）。随存档迁移。 |
 
 本模组的 JSON 文件带格式版本。原版 Carpet 负责读写 `carpet.conf`。
 
@@ -35,7 +34,6 @@
   - [fakePlayerDropAll - 假人持续清空背包](#fakeplayerdropall---假人持续清空背包)
   - [fakePlayerSendto - 假人背包链接](#fakeplayersendto---假人背包链接)
   - [fakePlayerBrain - 假人脑子](#fakeplayerbrain---假人脑子)
-  - [fakePlayerClones - 同UUID假人分身](#fakeplayerclones---同uuid假人分身)
 - [漏洞修复 (BUGFIX)](#漏洞修复-bugfix)
   - [fixXaeroLib - XaeroLib兼容性修复补丁](#fixxaerolib---xaerolib兼容性修复补丁)
   - [fixBlueMap - BlueMap兼容性修复补丁](#fixbluemap---bluemap兼容性修复补丁)
@@ -53,7 +51,6 @@
   - [peacefulPlayers - 和平的玩家](#peacefulplayers---和平的玩家)
   - [patPatPlayers - 摸摸头](#patpatplayers---摸摸头)
   - [whoCalledMe - 谁在叫我](#whocalledme---谁在叫我)
-  - [chatPunishment - 聊天惩罚](#chatpunishment---聊天惩罚)
 - [生存功能](#生存功能)
   - [playerHat - 玩家帽子](#playerhat---玩家帽子)
   - [playerHeadSkin - 玩家头部皮肤](#playerheadskin---玩家头部皮肤)
@@ -229,26 +226,6 @@
 | **默认值** | `false` |
 | **参考选项** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **分类** | `PRIMARYUAN`, `BOT`, `COMMAND` |
-
-### fakePlayerClones - 同UUID假人分身
-
-允许多个真正的 Carpet 假人共享同一 UUID 与皮肤同时在线：每个分身拥有独立 Entity ID、位置与维度，可分别移动、攻击、使用物品，整组共享同一份背包（权威状态，同 Tick 修改不复制物品），并真实参与区块加载与怪物生成判定。
-
-- **生成**：`/player <name> spawn` 每执行一次新增一个分身（首个即建组）；`/fakeclone spawn <name>` 等价。
-- **背包**：整组共享同一份槽位存储，读取、原地消耗（`shrink`/耐久/组件写入）、槽位替换与容器操作都作用于同一批物品；每个身体保留自己的选中槽与动作状态。`give`/`clear`/`item`/`enchant`/`loot` 按账号只作用一次。
-- **退出**：`/fakeclone kill <name>`（整组）或 `/player <name> kill` 共用同一退出事务；`/fakeclone kill <name> <cloneId>` 只退出指定成员并保留组：先保存组快照与一次权威 playerdata，再请求正常退出（非死亡、不掉落）；实际断连完成后才注销成员。
-- **恢复**：`/fakeclone rejoin <name>` 先校验快照与全部维度，再恢复数量、位置与背包；在线或退出中的组拒绝重复恢复，成员创建失败只撤销本次新增。重启后仍可恢复，`cloneId` 与显示 UUID 保持不变。
-- **管理**：`/fakeclone list|status|select` 查看与定位单个分身（`#cloneId`）。
-- **保护**：同 UUID 真人登录期间禁止生成分身；仍有在线/退出中成员时拒绝关闭规则；分身组创建与命令限管理员（等级 2+）。规则关闭时普通 Carpet 假人行为不变。
-
-| 属性 | 值 |
-|------|-----|
-| **规则名** | `fakePlayerClones` |
-| **描述** | 允许多个真正的假人共享同一UUID与皮肤同时在线，独立位置与操作，整组共享背包。 |
-| **类型** | `String` |
-| **默认值** | `false` |
-| **参考选项** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
-| **分类** | `PRIMARYUAN`, `BOT` |
 
 ---
 
@@ -497,36 +474,6 @@
 **配套子规则**：`whoCalledMeSound` 默认 `ding`，可选 `true`（等同 `ding`）、`false`（关闭提示音）、`ding`、`levelup`、`bell`、`pling`、`hit`，每次提醒连响三声，间隔 6 tick。`whoCalledMeHighlight` 默认 `aqua`，支持 16 种原版颜色、`rainbow` 和 `false`；`false` 不改色，旧值 `none` 等未知值回落默认。
 
 聊天与标题中的在线玩家名按规则色高亮，其余文字保留原样式；`/say` 等系统消息不处理。标题淡入 0.25 秒、停留 3 秒、淡出 0.5 秒；超长内容按 40 个显示宽度单位截断（中文算 2），保留首个命中名字。正版签名聊天可能出现“无法验证”标记，离线服无签名消息不受影响。
-
-### chatPunishment - 聊天惩罚
-
-通过 /chatpunish 对指定玩家的公共聊天施加惩罚，每名玩家同时只生效一种模式。
-
-| 属性 | 值 |
-|------|-----|
-| **规则名** | `chatPunishment` |
-| **描述** | 通过 /chatpunish 对指定玩家的公共聊天施加惩罚（禁言/胶带/猫娘/呆子/屏蔽词/村民/结巴/反转，每玩家一种），支持限时。只改写默认聊天显示，不影响命令与私聊。 |
-| **类型** | `String` |
-| **默认值** | `false` |
-| **参考选项** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
-| **分类** | `PRIMARYUAN`, `COMMAND`, `FEATURE` |
-
-八种模式（以 `今晚去挖矿，谁一起？` 为例）：
-
-| 模式 | 效果 |
-|------|------|
-| `mute` | 取消广播，发送者收到「你已被禁言」 |
-| `tape` | 整句替换为 `呜呜...呜呜......呜呜........` |
-| `cat` | 保留原文，末尾追加 `喵~` |
-| `idiot` | 整句替换为 `阿巴巴阿巴……阿巴！` |
-| `censor` | 整句替换为 `#$%%%！##！！` |
-| `villager` | 整句替换为 `嗯哼～哼嗯～` |
-| `stutter` | 结巴复读：`今、今晚去挖、挖矿，谁、谁一起？`（每 3 字符复读一次，标点与 emoji 不复读但占步长） |
-| `reverse` | 按字素簇反转：`？起一谁，矿挖去晚今`（emoji 组合序列不拆散） |
-
-入口权限由 `chatPunishment` 设置。`/chatpunish set <玩家> <模式> [时长]` 设置/覆盖惩罚，时长为 `数字+s/m/h/d`（如 `10m`、`1h`、`1d`），缺省永久，到期自动解除；`/chatpunish clear <玩家>` 解除；`/chatpunish list` 列出未到期惩罚。玩家名走原版档案解析（同 /ban）：在线补全、离线走档案缓存，按 UUID 记录、不凭猜测建档。
-
-惩罚按真实时间计时（不依赖 tick 与在线时长），重启与重连不丢失，记录存于 `<存档>/carpet-pry-addition/chatpunish.json`。规则关闭时不改聊天、不清记录，重新开启后未到期惩罚继续生效。改写经原版 ChatDecorator 扩展点作为未签名内容随签名消息广播，签名校验不受影响；只替换默认显示，签名原文仍保留（安全聊天/修改标记可能展示原文），不是内容过滤。仅处理公共聊天，命令、私聊与系统消息不受影响。同时开启 whoCalledMe 时，名字高亮与提醒都作用于转换后的文本。
 
 ## 生存功能
 

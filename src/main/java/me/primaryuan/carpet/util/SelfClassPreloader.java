@@ -19,7 +19,7 @@ import java.util.stream.Stream;
  * {@code Class.forName(name, false)} 只加载不执行静态初始化，零行为副作用。
  *
  * <p>动机：运行期 mods JAR 被覆盖后，停服回调首次引用的类（如头颅换肤的
- * WornHead、无分身会话时的 CloneInstanceRegistry）会按类加载器缓存的旧偏移
+ * WornHead）会按类加载器缓存的旧偏移
  * 去读新文件内容，抛 ZipException 打断优雅停服。Igny 等模组靠"停服路径零懒
  * 加载"的架构天然免疫；本类用全量预加载达到同样效果——预加载完成后，本模组
  * 的任何类都常驻内存，停服与运行期都不再读 JAR。</p>

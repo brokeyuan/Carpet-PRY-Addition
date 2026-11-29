@@ -1,7 +1,7 @@
 # Commands Documentation
 
 > **Mod ID**: carpet-pry-addition  
-> **Version**: 1.3.1
+> **Version**: 1.3.4
 
 ---
 
@@ -15,7 +15,6 @@
 - [Fake Player Continuous Inventory Drop](#fake-player-continuous-inventory-drop)
 - [/player sendto - Fake Player Inventory Link](#player-sendto---fake-player-inventory-link)
 - [/player brain - Fake Player Brain](#player-brain---fake-player-brain)
-- [/fakeclone - Same-UUID Fake Player Clones](#fakeclone---same-uuid-fake-player-clones)
 - [Player Scale Modifiers](#player-scale-modifiers)
   - [/scale](#scale---player-scale-adjustment)
 - [Riding Permission Commands](#riding-permission-commands)
@@ -31,7 +30,6 @@
 - [/timer - Timer](#timer---timer)
 - [/countdown - Legacy Countdown](#countdown---legacy-countdown-compatibility-entry)
 - [/fakegame - Fake Games](#fakegame---fake-games)
-- [/chatpunish - Chat Punishment](#chatpunish---chat-punishment)
 - [/magicbrush - Magic Brush](#magicbrush---magic-brush)
 
 ---
@@ -74,7 +72,7 @@ Teleport to the specified station (relayed via a fake player).
 #### Workflow
 
 1. Build the fake player name: alias (if any) or player name + `_` + station name, capped at 16 characters total — the player name is truncated to the remaining space (alias up to 10 characters, the station name is always kept in full; a too-long station leaves no room for the player name)
-2. Run Carpet TIS Addition's `/player <fakePlayerName> rejoin` to restore the station fake player's saved position and rotation. This also works with `fakePlayerClones` enabled
+2. Run Carpet TIS Addition's `/player <fakePlayerName> rejoin` to restore the station fake player's saved position and rotation.
 3. Poll and wait for the fake player to come online (up to 10 seconds)
 4. Loop executing `/player <fakePlayerName> use` (the teleporter controls the fake player to right-click an ender pearl) based on the station-level use count (or the global default if not set), with a 0.5-second interval between each use
 5. Wait 3 seconds for the teleport to complete
@@ -500,42 +498,6 @@ Inherits Carpet's `/player` command permission check (controlled by Carpet's `co
 - The fake player dying, logging off, or being killed via `/player <name> kill`
 
 After detaching, the fake player returns to a still "mannequin" state with no leftover entities or state (the module never spawns extra entities).
-
----
-
-## /fakeclone - Same-UUID Fake Player Clones
-
-Available when the `fakePlayerClones` rule is on (level 2+). Multiple real Carpet fake players share one UUID and skin online at the same time, with independent positions/entity IDs, a shared inventory and genuine chunk loading.
-
-### Syntax
-
-```
-/fakeclone list                          List all clone groups
-/fakeclone status <name>                 Group details (cloneId/EntityId/position/dimension)
-/fakeclone spawn <name>                  Spawn another clone of that identity (same as /player <name> spawn)
-/fakeclone kill <name>                   Remove the whole group gracefully (no death, no drops), saves a snapshot
-/fakeclone kill <name> <cloneId>         Remove one clone gracefully; the group and shared inventory continue
-/fakeclone rejoin <name>                 Restore member count/dimensions/positions/inventory from the snapshot
-/fakeclone select <name> <cloneId>       Address a single clone (echoes EntityId and position)
-/fakeclone action <action>               Run an action on all clones (settled per cloneId order)
-/fakeclone action <action> <name>        Run an action on that group
-/fakeclone action <action> <name> <id>   Run an action on one specific clone
-```
-
-Actions: `stop` `drop` `dropstack` `swaphands` `jump` `use` `attack` `sneak` `unsneak` `slot1`~`slot9` (reuses Carpet ActionPack; `slotN` is hotbar slot N, action state and selected slot stay per clone, no global selection).
-
-### Completion
-
-Group names complete by prefix; after a group is typed, `cloneId` lists only that group's online ids.
-
-### Notes
-
-- `/player <name> spawn` adds one clone per invocation for an existing group instead of reporting "already logged on"; vanilla fakes are unaffected.
-- On exit each member's dimension/position/rotation/game mode is written to `<world>/playerdata/<name>-clones.json`; the shared inventory persists through the primary instance's vanilla playerdata (full data components), so `rejoin` works across restarts.
-- `spawn`/`rejoin` are rejected while a same-UUID real player is online; `carpet fakePlayerClones false` is refused while members are online or exiting — exit the group first.
-- `rejoin` validates the snapshot and all dimensions first; online/exiting groups are rejected and a failed attempt rolls back only its new members.
-- `give`/`clear`/`item`/`enchant`/`loot` run once per account for a clone group; body commands such as `tp`/`execute`/`effect` still run per entity.
-- `#cloneId` increments per group and is never reused; the snapshot stores it, so `cloneId` and display UUIDs survive restarts.
 
 ---
 
@@ -1162,47 +1124,6 @@ Hand edits must obey these rules. `version` is a decimal integer from 1 to 4, `s
 ```
 
 ---
-
-## /chatpunish - Chat Punishment
-
-> **Related rule**: `chatPunishment`
-
-### Syntax
-
-```
-/chatpunish set <player> <mode> [duration]
-/chatpunish clear <player>
-/chatpunish list
-```
-
-`<mode>` is one of `mute` / `tape` / `cat` / `idiot` / `censor` / `villager` / `stutter` / `reverse` (literals, tab-completed). `[duration]` is `number+s/m/h/d` (e.g. `10m`, `1h`, `1d`); permanent when omitted, lifting automatically on expiry, measured in real time.
-
-### Permissions
-
-- Use the `chatPunishment` rule to set access. Choose `4` to restrict it to administrators
-- The whole command tree is hidden while the `chatPunishment` rule is off
-
-### Description
-
-Applies a punishment to a player's public chat; each player can only have one punishment at a time, and another `set` replaces it. The effects and examples of the eight modes are in the [rule documentation](rules_en.md#chatpunishment---chat-punishment). Under `mute` the message is no longer broadcast and the sender sees "You have been muted"; every other mode replaces the default chat display with the rewritten text. The signed original is still carried with the message and may be visible through the client's secure-chat setting or the modified marker; this rule does not promise content hiding or filtering.
-
-Player names resolve through the vanilla profile mechanism (same as /ban): online names tab-complete, offline players resolve by UUID through the profile cache, and unknown players get the vanilla error — no guessed profiles. Punishments are stored by UUID in `<world>/carpet-pry-addition/chatpunish.json` and survive restarts and relogs; expiry is evaluated lazily on read and cleaned up when saving.
-
-Commands, private messages and system messages are unaffected; with the rule off, chat stays untouched and records are kept.
-
-### Related Rule
-
-**chatPunishment** - master switch; while off the commands are hidden and stored punishments are kept (unexpired ones resume when re-enabled).
-
-### Examples
-
-```
-/chatpunish set Steve tape            # Steve's chat becomes the tape text (permanent)
-/chatpunish set Steve cat 1h          # Steve's chat gets 喵~ appended for 1 hour
-/chatpunish set Steve mute 30m        # mute for 30 minutes
-/chatpunish list                      # view active punishments (name, mode, time left or permanent)
-/chatpunish clear Steve               # clear Steve's punishment
-```
 
 ## Player Replay Commands
 

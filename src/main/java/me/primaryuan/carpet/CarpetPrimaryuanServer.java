@@ -9,10 +9,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import me.primaryuan.carpet.brain.BrainManager;
 import me.primaryuan.carpet.brain.BrainTeams;
-import me.primaryuan.carpet.command.FakeCloneCommand;
 import me.primaryuan.carpet.command.CountdownCommand;
 import me.primaryuan.carpet.command.FgCommand;
-import me.primaryuan.carpet.command.ChatPunishmentCommand;
 import me.primaryuan.carpet.command.HatCommand;
 import me.primaryuan.carpet.command.HeadCommand;
 import me.primaryuan.carpet.command.MagicBrushCommand;
@@ -29,7 +27,6 @@ import me.primaryuan.carpet.command.PlayerReplayCommand;
 import me.primaryuan.carpet.command.PlayerScriptCommand;
 import me.primaryuan.carpet.replay.ReplayLifecycle;
 import me.primaryuan.carpet.handler.clickThrough.ClickThroughHandler;
-import me.primaryuan.carpet.handler.chatPunishment.ChatPunishmentManager;
 import me.primaryuan.carpet.handler.countdown.CountdownManager;
 import me.primaryuan.carpet.handler.fakegames.FakeGameManager;
 import me.primaryuan.carpet.handler.fakegames.FakeGameResults;
@@ -89,7 +86,6 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
             "playerScale",                    // /scale
             "patPatPlayers",                  // /patnod
             "peacefulPlayers",                // /pvp
-            "chatPunishment",                 // /chatpunish
             "textAnimation",                  // /text
             "serverTransfer",                 // /tpto /tptoset
             "fakeGames",                      // /fg /fakegame
@@ -97,8 +93,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
             "fakePlayerScript",               // /playerscript /playerrecord
             "universalHead",                  // /playerhead
             "magicBrush",                     // /magicbrush
-            "countdown",                      // /timer /countdown
-            "fakePlayerClones"                // /fakeclone
+            "countdown"                       // /timer /countdown
     );
 
     @Override
@@ -138,10 +133,7 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         CountdownCommand.register();
         FgCommand.register();
         TptoCommand.register();
-        ChatPunishmentCommand.register();
         // 同 UUID 假人分身
-        FakeCloneCommand.register();
-        me.primaryuan.carpet.clones.CloneSnapshotManager.init();
         PlayerReplayCommand.register();
         PlayerScriptCommand.register();
         MagicBrushCommand.register();
@@ -162,7 +154,6 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         WhoCalledMeHandler.init();
 
         // 聊天惩罚：注册禁言广播拦截；文本改写走公共聊天回调 Mixin
-        ChatPunishmentManager.init();
 
         // 米塔字幕：孤儿实体清扫（启动）与停服清理
         TextAnimationHandler.init();
@@ -304,7 +295,6 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         TptoConfigManager.onServerLoaded(server);
         PvpManager.onServerLoaded(server);
         PatPatPlayersHandler.onServerLoaded(server);
-        ChatPunishmentManager.onServerLoaded(server);
         FakeGameSettings.onServerLoaded(server);
         FakeGameResults.onServerLoaded(server);
         me.primaryuan.carpet.handler.fakegames.FakeGamePreferences.onServerLoaded(server);
@@ -322,22 +312,12 @@ public class CarpetPrimaryuanServer implements CarpetExtension {
         me.primaryuan.carpet.util.ShutdownGuard.run("骑乘状态", EntitiesRidingPlayersHandler::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("玩家缩放状态", ScaleCommand::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("摸摸头状态", PatPatPlayersHandler::onServerClosed);
-        me.primaryuan.carpet.util.ShutdownGuard.run("聊天惩罚状态", ChatPunishmentManager::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("假游戏设置", FakeGameSettings::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("假游戏战绩", FakeGameResults::onServerClosed);
         me.primaryuan.carpet.util.ShutdownGuard.run("假游戏偏好",
                 () -> me.primaryuan.carpet.handler.fakegames.FakeGamePreferences.onServerClosed());
         // 通用头颅：清理未完成的异步发放请求，不跨世界残留
         me.primaryuan.carpet.util.ShutdownGuard.run("头颅发放请求", HeadCommand::onServerClosed);
-        // 分身注册表/显示 UUID/退出上下文/允许名单全部随本次服务端会话结束
-        me.primaryuan.carpet.util.ShutdownGuard.run("分身显示 UUID",
-                me.primaryuan.carpet.clones.CloneDisplayIds::clear);
-        me.primaryuan.carpet.util.ShutdownGuard.run("分身实例注册表",
-                me.primaryuan.carpet.clones.CloneInstanceRegistry::clear);
-        me.primaryuan.carpet.util.ShutdownGuard.run("分身组注册表",
-                me.primaryuan.carpet.clones.CloneGroupRegistry::clear);
-        me.primaryuan.carpet.util.ShutdownGuard.run("分身允许名单",
-                me.primaryuan.carpet.clones.CloneAllowlist::clear);
         me.primaryuan.carpet.util.ShutdownGuard.run("神笔马良收尾", () -> MagicBrushServices.onServerClosed(server));
     }
 
