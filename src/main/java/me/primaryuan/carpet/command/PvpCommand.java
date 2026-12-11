@@ -145,7 +145,10 @@ public final class PvpCommand {
         if (self == null) return 0;
         if (requireNotGlobalLocked(source)) return 0;
 
-        PvpManager.setPlayerState(CommandSupport.profileName(self), state);
+        if (!PvpManager.setPlayerState(CommandSupport.profileName(self), state)) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.pvp.save_failed"));
+            return 0;
+        }
         source.sendSuccess(() -> ServerI18n.tr(PvpManager.STATE_ON.equals(state)
                 ? "carpetprimaryuan.command.pvp.status_self_on"
                 : "carpetprimaryuan.command.pvp.status_self_off"), false);
@@ -161,7 +164,10 @@ public final class PvpCommand {
     private static int setGlobal(CommandContext<CommandSourceStack> ctx, String state) {
         CommandSourceStack source = ctx.getSource();
         boolean on = PvpManager.STATE_ON.equals(state);
-        PvpManager.setGlobalState(state);
+        if (!PvpManager.setGlobalState(state)) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.pvp.save_failed"));
+            return 0;
+        }
         for (ServerPlayer player : source.getServer().getPlayerList().getPlayers()) {
             player.sendSystemMessage(ServerI18n.tr(on
                     ? "carpetprimaryuan.command.pvp.notify_on"
@@ -197,7 +203,10 @@ public final class PvpCommand {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.pvp.no_permission"));
             return 0;
         }
-        PvpManager.setPlayerState(CommandSupport.profileName(targetPlayer), state);
+        if (!PvpManager.setPlayerState(CommandSupport.profileName(targetPlayer), state)) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.pvp.save_failed"));
+            return 0;
+        }
         targetPlayer.sendSystemMessage(ServerI18n.tr(notifyKey));
         source.sendSuccess(() -> ServerI18n.tr(setKey, CommandSupport.profileName(targetPlayer)), false);
         return 1;
@@ -254,8 +263,11 @@ public final class PvpCommand {
         if (requireNotGlobalLocked(source)) return 0;
 
         boolean newState = !PvpManager.isPvpOn(self);
-        PvpManager.setPlayerState(CommandSupport.profileName(self),
-                newState ? PvpManager.STATE_ON : PvpManager.STATE_OFF);
+        if (!PvpManager.setPlayerState(CommandSupport.profileName(self),
+                newState ? PvpManager.STATE_ON : PvpManager.STATE_OFF)) {
+            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.pvp.save_failed"));
+            return 0;
+        }
         boolean pvpOn = newState;
         source.sendSuccess(() -> ServerI18n.tr(pvpOn
                 ? "carpetprimaryuan.command.pvp.status_self_on"

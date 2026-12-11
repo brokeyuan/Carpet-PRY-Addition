@@ -17,6 +17,7 @@ import me.primaryuan.carpet.handler.fakegames.games.UnavailableGame;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -84,14 +85,14 @@ public interface GameLogic {
     }
 
     /** 按类型构造玩法实例（每局一份，无跨局状态） */
-    static GameLogic create(GameType type) {
+    static GameLogic create(GameType type, Map<UUID, Integer> seekerCounts) {
         return switch (type) {
             case GRASS_IS_LAVA -> new GrassIsLavaGame();
             case RISING_LAVA -> new RisingLavaGame();
             case RED_LIGHT_GREEN_LIGHT -> new RedLightGreenLightGame();
             case RANDOM_BANS -> new RandomBansGame();
             case SAFE_SPOT -> new SafeSpotGame();
-            case HIDE_AND_SEEK -> new HideAndSeekGame();
+            case HIDE_AND_SEEK -> new HideAndSeekGame(seekerCounts);
             case TAG -> new TagGame();
             case HOT_POTATO -> new HotPotatoGame();
             case KING_OF_THE_HILL -> new KingOfTheHillGame();

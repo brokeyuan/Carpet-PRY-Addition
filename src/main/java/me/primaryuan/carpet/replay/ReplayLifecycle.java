@@ -67,6 +67,7 @@ public final class ReplayLifecycle
             me.primaryuan.carpet.util.ShutdownGuard.run("脚本停服清理",
                     () -> ScriptScheduler.shutdownAll());
         });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> ReplayStorage.closeCatalog());
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
                 PhantomEntityTracker.endForViewer(server, handler.getPlayer().getStringUUID()));
         LOGGER.info("[replay] 回放生命周期锚点已注册");

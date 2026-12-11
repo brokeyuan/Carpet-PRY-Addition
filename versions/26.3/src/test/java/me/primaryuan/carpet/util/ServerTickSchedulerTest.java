@@ -75,6 +75,19 @@ public class ServerTickSchedulerTest {
     }
 
     @Test
+    void zeroDelayIsAlsoOneShot() {
+        int[] runs = {0};
+        ServerTickScheduler.registerDelayed(0, server -> {
+            runs[0]++;
+            return true;
+        });
+
+        ServerTickScheduler.runTasks(null);
+        ServerTickScheduler.runTasks(null);
+        assertEquals(1, runs[0]);
+    }
+
+    @Test
     void finishedTasksAreRemoved() {
         int[] runs = {0};
         Runnable detach = ServerTickScheduler.register(server -> {

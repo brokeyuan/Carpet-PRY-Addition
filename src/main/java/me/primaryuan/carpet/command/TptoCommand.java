@@ -201,7 +201,7 @@ public class TptoCommand {
             address = TptoAddress.parse(addressText);
         } catch (IllegalArgumentException e) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.tptoset.invalid_address",
-                    addressText, e.getMessage()));
+                    addressText));
             return 0;
         }
         TptoConfigManager.MutationStatus status = TptoConfigManager.addServer(address.host(), address.port());

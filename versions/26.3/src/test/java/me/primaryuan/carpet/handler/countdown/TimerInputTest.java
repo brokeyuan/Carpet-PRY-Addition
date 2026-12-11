@@ -81,10 +81,11 @@ class TimerInputTest {
                 "选择器重复");
         assertThrows(TimerInput.TimerSyntaxException.class, () -> TimerInput.parse("@a[team=red"),
                 "选择器未闭合");
-        assertThrows(TimerInput.TimerSyntaxException.class, () -> TimerInput.parse("--   "),
-                "空名称");
-        assertThrows(TimerInput.TimerSyntaxException.class, () -> TimerInput.parse("-- " + "字".repeat(129)),
-                "名称超长");
+        assertEquals("carpetprimaryuan.command.countdown.bad_label",
+                assertThrows(TimerInput.TimerSyntaxException.class, () -> TimerInput.parse("--   ")).key());
+        assertEquals("carpetprimaryuan.command.countdown.bad_label",
+                assertThrows(TimerInput.TimerSyntaxException.class,
+                        () -> TimerInput.parse("-- " + "字".repeat(129))).key());
     }
 
     @Test

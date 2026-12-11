@@ -29,6 +29,8 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
     private static final FakeGameManager INSTANCE = new FakeGameManager();
     private static final Logger LOGGER = LogManager.getLogger("CarpetPrimaryuan");
 
+    /** 当前服务器内跨局保留的抓人者轮换记录。 */
+    private final Map<UUID, Integer> seekerCounts = new LinkedHashMap<>();
     private GameSession session;
     /** 当前准备局由哪个旧场次续局而来；普通新局为 null。 */
     private String resumedFrom;
@@ -57,6 +59,7 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
         ServerLifecycleEvents.SERVER_STOPPING.register(server ->
                 me.primaryuan.carpet.util.ShutdownGuard.run("假游戏停服取消",
                         () -> shutdown("cancel_server_stop")));
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> seekerCounts.clear());
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> onQuit(handler.player));
         // 攻击输入阶段消费：命中合法游戏目标时取消原版 ServerPlayer.attack，
         // 因此不产生真实伤害、击退、火焰、耐久损耗或击杀统计；未消费的攻击继续走原版/PVP。
@@ -135,7 +138,7 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
         }
         BlockPos center = centerOverride != null && lastFinished != null
                 && lastFinished.level() == host.level() ? centerOverride : null;
-        GameSession candidate = new GameSession(type, host, GameLogic.create(type),
+        GameSession candidate = new GameSession(type, host, GameLogic.create(type, seekerCounts),
                 id -> {
                     MinecraftServer server = host.level().getServer();
                     return server == null ? null : server.getPlayerList().getPlayer(id);

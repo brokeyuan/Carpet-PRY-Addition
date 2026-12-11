@@ -38,25 +38,32 @@ class ReplayAliasResolutionTest {
         assertNull(PlayerReplayCommand.resolveEntry(entries, "Same"));
     }
 
-    @SuppressWarnings("unchecked")
-    private static List<String> candidates(List<ReplayStorage.ReplayEntry> entries, String prefix)
-            throws Exception {
-        var method = PlayerReplayCommand.class.getDeclaredMethod("recordingCandidates", List.class, String.class);
-        method.setAccessible(true);
-        return (List<String>) method.invoke(null, entries, prefix);
-    }
-
     @Test
-    void completionUsesDisplayNameAndFallsBackToIdOnDuplicates() throws Exception {
+    void completionUsesDisplayNameAndFallsBackToIdOnDuplicates() {
         List<ReplayStorage.ReplayEntry> entries = List.of(
                 entry("Alpha", "id-1", "Owner"),
                 entry("Same", "id-2", "Owner"),
                 entry("Same", "id-3", "Other"));
 
-        assertEquals(List.of("Alpha"), candidates(entries, "a"));
-        assertEquals(List.of("id-2", "id-3"), candidates(entries, "Same"));
-        assertEquals(List.of("Alpha", "id-2", "id-3"), candidates(entries, "id"));
-        assertEquals(List.of("Alpha", "id-2"), candidates(entries, "Owner"));
+        assertEquals(List.of("Alpha"), PlayerReplayCommand.recordingCandidates(entries, "a"));
+        assertEquals(List.of("id-2", "id-3"), PlayerReplayCommand.recordingCandidates(entries, "Same"));
+        assertEquals(List.of("Alpha", "id-2", "id-3"), PlayerReplayCommand.recordingCandidates(entries, "id"));
+        assertEquals(List.of("Alpha", "id-2"), PlayerReplayCommand.recordingCandidates(entries, "Owner"));
+    }
+
+    @Test
+    void everyCompletionSelectsTheIntendedRecordingEvenAcrossAliases() {
+        List<ReplayStorage.ReplayEntry> entries = List.of(
+                entry("Alpha", "id-1", "Owner"),
+                entry("alpha", "id-2", "Other"),
+                entry("Owner", "id-3", "Third"),
+                entry("id-1", "id-4", "Fourth"),
+                entry("Solo", "id-5", "Solo"));
+
+        List<String> completions = PlayerReplayCommand.recordingCandidates(entries, "");
+        assertEquals(List.of("id-1", "id-2", "id-3", "id-4", "Solo"), completions);
+        assertEquals(entries, completions.stream()
+                .map(completion -> PlayerReplayCommand.resolveEntry(entries, completion)).toList());
     }
 
     @Test
@@ -64,10 +71,10 @@ class ReplayAliasResolutionTest {
         ReplayData data = new ReplayData();
         data.participants.add(new ReplayParticipant("uuid-1", "Alice", ReplayParticipant.JoinMethod.OWNER));
         data.participants.add(new ReplayParticipant("uuid-2", "Bob", ReplayParticipant.JoinMethod.INVITE));
-        data.participants.add(new ReplayParticipant("uuid-3", "Alice", ReplayParticipant.JoinMethod.INVITE));
+        data.participants.add(new ReplayParticipant("uuid-3", "aLIcE", ReplayParticipant.JoinMethod.INVITE));
 
-        assertEquals("uuid-1", PlayerReplayCommand.resolveParticipant(data, "uuid-1").uuid);
-        assertEquals("uuid-2", PlayerReplayCommand.resolveParticipant(data, "bob").uuid);
-        assertNull(PlayerReplayCommand.resolveParticipant(data, "Alice"));
+        assertEquals("uuid-1", PlayerScriptCommand.resolveParticipant(data.participants, "uuid-1").uuid);
+        assertEquals("uuid-2", PlayerScriptCommand.resolveParticipant(data.participants, "bob").uuid);
+        assertNull(PlayerScriptCommand.resolveParticipant(data.participants, "Alice"));
     }
 }

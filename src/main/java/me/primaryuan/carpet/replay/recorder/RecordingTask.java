@@ -41,7 +41,7 @@ public final class RecordingTask
     private State state = State.PREPARING;
     private int tick;
     private String failure;
-    private boolean saveInFlight;
+    private java.util.concurrent.CompletableFuture<Boolean> saveResult;
 
     public RecordingTask(ServerPlayer owner, String name)
     {
@@ -519,20 +519,20 @@ public final class RecordingTask
         failure = reason;
     }
 
-    public void markSaveAccepted()
+    void trackSave(java.util.concurrent.CompletableFuture<Boolean> result)
     {
-        saveInFlight = true;
+        saveResult = result;
     }
 
-    public boolean saveInFlight()
+    boolean savedBeforeShutdown()
     {
-        return saveInFlight;
+        return saveResult != null && saveResult.join();
     }
 
     public void markCompleted()
     {
         state = State.COMPLETED;
-        saveInFlight = false;
+        saveResult = null;
     }
 
     public void markDiscarded()

@@ -91,6 +91,35 @@ class ReplayCheckpointRecoveryTest {
         assertFalse(Files.exists(checkpoint));
     }
 
+    @Test
+    void recoveryReservesUniqueBoundedNamesAndPublishesEachEntry() throws Exception {
+        ReplayData data = ReplayCodecTest.sampleMulti();
+        String base = "A".repeat(ReplayLimits.MAX_NAME_LENGTH);
+        data.metadata.name = base;
+        data.metadata.recordingId = "original";
+        Files.write(recordings.resolve("original.repry"), ReplayCodec.encode(data));
+        data.metadata.recordingId = "first";
+        Files.write(checkpoints.resolve("first.repry"), ReplayCodec.encode(data));
+        data.metadata.recordingId = "second";
+        Files.write(checkpoints.resolve("second.repry"), ReplayCodec.encode(data));
+
+        ReplayStorage.openCatalog(recordings);
+        try {
+            var before = ReplayStorage.listAll(recordings);
+            assertEquals(1, before.size());
+            assertEquals(2, ReplayStorage.recoverCheckpoints(checkpoints, recordings));
+            var after = ReplayStorage.listAll(recordings);
+            assertEquals(1, before.size());
+            assertEquals(3, after.size());
+            assertEquals(3, after.stream().map(ReplayStorage.ReplayEntry::name).distinct().count());
+            assertTrue(after.stream().allMatch(entry ->
+                    me.primaryuan.carpet.replay.common.ReplayNames.isValid(entry.name())));
+            org.junit.jupiter.api.Assertions.assertSame(after, ReplayStorage.listAll(recordings));
+        } finally {
+            ReplayStorage.closeCatalog();
+        }
+    }
+
     private Path writeCheckpoint(ReplayData data) throws IOException {
         return Files.write(checkpoints.resolve("multi-id.repry"), ReplayCodec.encode(data));
     }

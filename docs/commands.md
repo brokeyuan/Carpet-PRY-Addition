@@ -1227,19 +1227,21 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 /playerscript setup <录像ID> bot <假人名> | count <次数> | inf | mode reset|continue
 /playerscript run <录像ID>                    # 自动召唤假人并执行，完成自动下线
 /playerscript run <录像ID> force              # 1.21/1.21.1：显式执行仅骑乘/静止交互脚本
-/playerscript run <名称> as <假人>            # 兼容：绑定已在线假人（停止后不下线）
+/playerscript run <录像ID|名称> as <假人>     # 绑定已在线假人（停止后不下线）
 /playerscript pause|resume|stop|status <假人>
 /playerscript scripts                         # 运行中脚本面板
-/playerscript list
+/playerscript list [页码]
 ```
+
+脚本录像按页列出名称和录制者。点击名称进入该份录像的参与者或执行设置。
 
 #### 补全
 
-录像 ID/名称、参与者 UUID/名称、运行中的脚本假人和假人名都支持前缀补全；优先填入显示名，重名时回退 UUID。录像与参与者同样接受显示名作为参数。
+录像 ID/名称、参与者 UUID/名称、运行中的脚本假人和假人名都支持前缀补全；优先填入显示名。名称有歧义时，录像使用录像 ID，参与者使用 UUID。绑定已有假人同样接受录像 ID。
 
 #### 权限
 
-入口权限由 `fakePlayerScript` 设定，例如 `/carpet fakePlayerScript ops`。脚本控制另校验操作者是会话发起人或管理员。
+入口权限由 `fakePlayerScript` 设定，例如 `/carpet fakePlayerScript ops`。脚本控制另校验操作者是会话发起人或管理员。录像列表和补全只显示当前玩家可访问的录像，私有录像仅所有者与管理员可见。
 
 #### 功能描述
 

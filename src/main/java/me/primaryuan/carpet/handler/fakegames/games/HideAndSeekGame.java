@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 躲猫猫：经典、缩小感染、隐身草三种模式。
@@ -58,7 +57,11 @@ public final class HideAndSeekGame implements me.primaryuan.carpet.handler.fakeg
     private int seekerOutsideTicks;
     private UUID preparedSeeker;
     /** 跨会话的寻找者次数：公平轮换只在正式开局消耗，退出重进不清空。 */
-    private static final Map<UUID, Integer> SEEKER_COUNTS = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> seekerCounts;
+
+    public HideAndSeekGame(Map<UUID, Integer> seekerCounts) {
+        this.seekerCounts = seekerCounts;
+    }
 
     @Override
     public void onPrepare(GameSession session) {
@@ -109,7 +112,7 @@ public final class HideAndSeekGame implements me.primaryuan.carpet.handler.fakeg
         int best = Integer.MAX_VALUE;
         List<ServerPlayer> candidates = new ArrayList<>();
         for (ServerPlayer player : actives) {
-            int count = SEEKER_COUNTS.getOrDefault(player.getUUID(), 0);
+            int count = seekerCounts.getOrDefault(player.getUUID(), 0);
             if (count < best) {
                 best = count;
                 candidates.clear();
@@ -136,7 +139,7 @@ public final class HideAndSeekGame implements me.primaryuan.carpet.handler.fakeg
             session.cancel("cancel_no_seeker");
             return;
         }
-        SEEKER_COUNTS.merge(seeker, 1, Integer::sum);
+        seekerCounts.merge(seeker, 1, Integer::sum);
         hunters.clear();
         hunters.add(seeker);
         frozen.clear();

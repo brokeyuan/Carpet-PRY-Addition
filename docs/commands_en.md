@@ -1203,19 +1203,21 @@ The shared recording panel links to recording and the recording list. The phanto
 /playerscript setup <recording ID> bot <name> | count <n> | inf | mode reset|continue
 /playerscript run <recording ID>              # auto-spawn and execute, auto-offline on finish
 /playerscript run <recording ID> force        # 1.21/1.21.1 only: riding/stationary scripts
-/playerscript run <name> as <bot>             # bind an online fake (not taken offline on stop)
+/playerscript run <recording ID|name> as <bot> # bind an online fake (stays online after stop)
 /playerscript pause|resume|stop|status <bot>
 /playerscript scripts
-/playerscript list
+/playerscript list [page]
 ```
+
+Each page shows recording names and owners. Click a name to select a participant or configure playback.
 
 #### Permissions
 
 #### Completion
 
-Recording ID/name, participant UUID/name, running script bots and fake-player names complete by prefix. Completion inserts the display name and falls back to the UUID when names collide; recording and participant arguments also accept display names.
+Recording ID/name, participant UUID/name, running script bots and fake-player names complete by prefix. Completion inserts the display name when it is unambiguous. When names collide it uses the recording ID or participant UUID. Binding an existing fake player also accepts a recording ID.
 
-Level 2 (game master); requires `fakePlayerScript`. Script control additionally checks that the operator is the session owner or an administrator.
+Access is controlled by `fakePlayerScript`, for example `/carpet fakePlayerScript ops`. Script control additionally checks that the operator is the session owner or an administrator. The recording list and completion show only recordings the player can access. Private recordings are visible to their owner and administrators.
 
 #### Description
 

@@ -51,11 +51,7 @@ public final class ServerTickScheduler {
      * delayTicks=0 表示当前 tick 末尾执行。
      */
     public static synchronized void registerDelayed(int delayTicks, TickTask task) {
-        if (delayTicks <= 0) {
-            register(task);
-            return;
-        }
-        int[] left = {delayTicks};
+        int[] left = {Math.max(1, delayTicks)};
         register(server -> {
             if (--left[0] > 0) {
                 return true;

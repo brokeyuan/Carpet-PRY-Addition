@@ -50,7 +50,7 @@ public final class TimerInput {
             if (word.equals("--")) {
                 String label = tail.substring(Math.min(token.end(), tail.length())).trim();
                 if (label.isEmpty() || label.codePointCount(0, label.length()) > MAX_LABEL_CODE_POINTS) {
-                    throw new TimerSyntaxException("carpetprimaryuan.command.timer.bad_label", MAX_LABEL_CODE_POINTS);
+                    throw new TimerSyntaxException("carpetprimaryuan.command.countdown.bad_label", MAX_LABEL_CODE_POINTS);
                 }
                 return new Parsed(style, layout, silent, selector, label);
             }

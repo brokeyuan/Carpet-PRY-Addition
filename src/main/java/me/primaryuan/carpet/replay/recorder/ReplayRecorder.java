@@ -276,9 +276,9 @@ public final class ReplayRecorder
         return task != null && task.resume();
     }
 
-    public static boolean discard(RecordingTask task)
+    public static boolean discard(MinecraftServer server, RecordingTask task)
     {
-        if (task == null)
+        if (task == null || task.saving() || !ReplayStorage.deleteCheckpoint(server, task.id().toString()))
         {
             return false;
         }
@@ -320,9 +320,18 @@ public final class ReplayRecorder
         {
             data.metadata.name = ReplayStorage.uniqueName(server, data.metadata.ownerUuid, data.metadata.name);
         }
-        boolean accepted = ReplayStorage.saveAsync(server, data, (ok, note) ->
-        {
-            if (ok)
+        ReplayStorage.SaveRequest request = ReplayStorage.saveAsync(server, data);
+        var result = request.result().exceptionally(error -> {
+            LOGGER.error("[replay] 录像写入异常: {}", task.id(), error);
+            return new ReplayStorage.SaveResult(false, "写入失败");
+        });
+        task.trackSave(result.thenApply(ReplayStorage.SaveResult::saved));
+        result.thenAcceptAsync(outcome -> {
+            if (TASKS.get(task.id()) != task)
+            {
+                return;
+            }
+            if (outcome.saved())
             {
                 task.markCompleted();
                 TASKS.remove(task.id());
@@ -331,22 +340,14 @@ public final class ReplayRecorder
             }
             else
             {
-                task.markSaveFailed(note == null ? "写入失败" : note);
+                task.markSaveFailed(outcome.note());
             }
             if (onDone != null)
             {
-                onDone.accept(ok, note);
+                onDone.accept(outcome.saved(), outcome.note());
             }
-        });
-        if (accepted)
-        {
-            task.markSaveAccepted();
-        }
-        else
-        {
-            task.markSaveFailed("保存未能启动");
-        }
-        return accepted;
+        }, server);
+        return request.accepted();
     }
 
     // ==================== Tick ====================
@@ -366,7 +367,10 @@ public final class ReplayRecorder
                     {
                         autoStop(server, task);
                     }
-                    checkpointIfDue(server, task);
+                    if (task.running())
+                    {
+                        checkpointIfDue(server, task);
+                    }
                 }
                 if (actionBar && (task.state() == RecordingTask.State.RECORDING
                         || task.state() == RecordingTask.State.PAUSED))
@@ -457,6 +461,7 @@ public final class ReplayRecorder
      */
     public static void shutdownAndSave(MinecraftServer server)
     {
+        ReplayStorage.flushBlocking();
         for (RecordingTask task : new ArrayList<>(TASKS.values()))
         {
             if (task.preparing())
@@ -464,38 +469,31 @@ public final class ReplayRecorder
                 task.markDiscarded();
                 continue;
             }
-            if (task.state() == RecordingTask.State.FAILED && task.data().durationTicks() > 0)
+            if (task.running() && !task.finishTracks())
             {
-                if (ReplayStorage.saveBlocking(server, task.data()))
-                {
-                    ReplayStorage.deleteCheckpoint(server, task.id().toString());
-                }
-                else
-                {
-                    ReplayStorage.saveCheckpointBlocking(server, task.data());
-                }
-                task.markCompleted();
                 continue;
             }
-            if (task.running())
+            if (task.data().durationTicks() <= 0)
             {
-                if (task.finishTracks())
-                {
-                    if (ReplayStorage.saveBlocking(server, task.data()))
-                    {
-                        ReplayStorage.deleteCheckpoint(server, task.id().toString());
-                    }
-                    else
-                    {
-                        ReplayStorage.saveCheckpointBlocking(server, task.data());
-                    }
-                }
+                continue;
             }
-            task.markCompleted();
+            if (task.savedBeforeShutdown() || ReplayStorage.saveBlocking(server, task.data()))
+            {
+                ReplayStorage.deleteCheckpoint(server, task.id().toString());
+                task.markCompleted();
+            }
+            else if (ReplayStorage.saveCheckpointBlocking(server, task.data()))
+            {
+                task.markCompleted();
+            }
+            else
+            {
+                LOGGER.error("[replay] 停服时正式录像和最终检查点均保存失败: {}", task.id());
+                task.markSaveFailed("最终检查点写入失败");
+            }
         }
         TASKS.clear();
         LAST_CHECKPOINT.clear();
-        ReplayStorage.flushBlocking();
     }
 
     public static int activeCount()

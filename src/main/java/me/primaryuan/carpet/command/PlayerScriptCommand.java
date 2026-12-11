@@ -7,6 +7,7 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.brain.BrainManager;
+import me.primaryuan.carpet.i18n.ServerI18n;
 import me.primaryuan.carpet.replay.common.ReplayData;
 import me.primaryuan.carpet.replay.common.ReplayNames;
 import me.primaryuan.carpet.replay.common.ReplayParticipant;
@@ -94,23 +95,44 @@ public final class PlayerScriptCommand
         {
             return builder.buildFuture();
         }
-        Map<String, Integer> nameCounts = new java.util.HashMap<>();
-        for (ReplayParticipant participant : data.participants) {
-            if (participant.hasContent()) {
-                nameCounts.merge(participant.name, 1, Integer::sum);
-            }
-        }
+        List<ReplayParticipant> selectable = ReplayScriptExtractor.selectable(data);
         String prefix = builder.getRemainingLowerCase();
-        for (ReplayParticipant participant : data.participants) {
-            if (!participant.hasContent()) {
-                continue;
-            }
+        for (ReplayParticipant participant : selectable) {
             if (participant.uuid.regionMatches(true, 0, prefix, 0, prefix.length())
                     || participant.name.regionMatches(true, 0, prefix, 0, prefix.length())) {
-                builder.suggest(nameCounts.get(participant.name) == 1 ? participant.name : participant.uuid);
+                builder.suggest(resolveParticipant(selectable, participant.name) == participant
+                        ? participant.name : participant.uuid);
             }
         }
         return builder.buildFuture();
+    }
+
+    static ReplayParticipant resolveParticipant(List<ReplayParticipant> candidates, String input)
+    {
+        if (input == null)
+        {
+            return null;
+        }
+        for (ReplayParticipant participant : candidates)
+        {
+            if (participant.uuid.equalsIgnoreCase(input))
+            {
+                return participant;
+            }
+        }
+        ReplayParticipant found = null;
+        for (ReplayParticipant participant : candidates)
+        {
+            if (participant.name.equalsIgnoreCase(input))
+            {
+                if (found != null)
+                {
+                    return null;
+                }
+                found = participant;
+            }
+        }
+        return found;
     }
 
     private static CompletableFuture<Suggestions> suggestFakePlayers(CommandContext<CommandSourceStack> ctx,
@@ -147,7 +169,7 @@ public final class PlayerScriptCommand
                                             .suggests(PlayerScriptCommand::suggestParticipants)
                                             .executes(ctx -> setupParticipant(ctx,
                                                     PlayerReplayCommand.recordingId(ctx),
-                                                    PlayerReplayCommand.participantUuid(ctx)))))
+                                                    StringArgumentType.getString(ctx, "参与者UUID")))))
                             .then(literal("bot")
                                     .then(argument("假人名", StringArgumentType.string())
                                             .suggests(PlayerScriptCommand::suggestFakePlayers)
@@ -219,7 +241,9 @@ public final class PlayerScriptCommand
                                     .suggests(PlayerScriptCommand::suggestScriptBots)
                                     .executes(PlayerScriptCommand::status)))
                     .then(literal("scripts").executes(PlayerScriptCommand::scriptsPanel))
-                    .then(literal("list").executes(PlayerScriptCommand::list)));
+                    .then(literal("list").executes(ctx -> list(ctx, 1))
+                            .then(argument("页", IntegerArgumentType.integer(1))
+                                    .executes(ctx -> list(ctx, IntegerArgumentType.getInteger(ctx, "页"))))));
         });
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register(
                 (handler, server) -> clearSetups(handler.getPlayer().getUUID()));
@@ -407,7 +431,7 @@ public final class PlayerScriptCommand
         List<ReplayParticipant> selectable = ReplayScriptExtractor.selectable(data);
         if (selectable.isEmpty())
         {
-            ctx.getSource().sendFailure(Component.literal("录像没有可执行的参与者轨道"));
+            ctx.getSource().sendFailure(Component.literal(text("no_tracks")));
             return 0;
         }
         if (selectable.size() > 1)
@@ -416,7 +440,7 @@ public final class PlayerScriptCommand
             return 1;
         }
         SELECTED.put(new SelectKey(player.getUUID(), recordingId), selectable.get(0).uuid);
-        return renderSetup(player, ctx.getSource().getServer(), recordingId) ? 1 : 0;
+        return renderSetup(player, ctx.getSource().getServer(), recordingId, data) ? 1 : 0;
     }
 
     private static int setupParticipant(CommandContext<CommandSourceStack> ctx, String recordingId, String participantUuid)
@@ -431,19 +455,19 @@ public final class PlayerScriptCommand
         {
             return 0;
         }
-        ReplayParticipant p = data.participant(participantUuid);
-        if (p == null || !p.hasContent())
+        ReplayParticipant p = resolveParticipant(ReplayScriptExtractor.selectable(data), participantUuid);
+        if (p == null)
         {
-            ctx.getSource().sendFailure(Component.literal("录像中没有该参与者或没有有效轨道"));
+            ctx.getSource().sendFailure(Component.literal(text("unknown_participant")));
             return 0;
         }
-        SELECTED.put(new SelectKey(player.getUUID(), recordingId), participantUuid);
-        return renderSetup(player, ctx.getSource().getServer(), recordingId) ? 1 : 0;
+        SELECTED.put(new SelectKey(player.getUUID(), recordingId), p.uuid);
+        return renderSetup(player, ctx.getSource().getServer(), recordingId, data) ? 1 : 0;
     }
 
     private static void sendParticipantPanel(ServerPlayer player, String recordingId, List<ReplayParticipant> participants)
     {
-        player.sendSystemMessage(ReplayUi.text("选择回放参与者", ChatFormatting.BOLD));
+        player.sendSystemMessage(ReplayUi.text(text("choose"), ChatFormatting.BOLD));
         for (ReplayParticipant p : participants)
         {
             int ticks = 0;
@@ -453,10 +477,10 @@ public final class PlayerScriptCommand
             }
             player.sendSystemMessage(ReplayUi.line(
                     ReplayUi.text(p.name, ChatFormatting.WHITE), ReplayUi.gray(" · " + fmtDuration(ticks)), " ",
-                    ReplayUi.button("选择", "/playerscript setup " + recordingId + " participant " + p.uuid,
-                            "只提取该参与者的在线片段", ChatFormatting.GREEN)));
+                    ReplayUi.button(text("select"), "/playerscript setup " + recordingId + " participant " + p.uuid,
+                            null, ChatFormatting.GREEN)));
         }
-        player.sendSystemMessage(ReplayUi.line(ReplayUi.button("返回", "/playerrecord info " + recordingId,
+        player.sendSystemMessage(ReplayUi.line(ReplayUi.button(text("back"), "/playerscript list",
                 null, ChatFormatting.GRAY)));
     }
 
@@ -465,13 +489,13 @@ public final class PlayerScriptCommand
         ReplayData data = ReplayStorage.load(ctx.getSource().getServer(), recordingId);
         if (data == null)
         {
-            ctx.getSource().sendFailure(Component.literal("录像不存在（可能已删除，请刷新面板）"));
+            ctx.getSource().sendFailure(Component.literal(text("missing")));
             return null;
         }
         if (!ReplayPermissions.canView(data.metadata.access, data.metadata.ownerUuid,
                 player.getStringUUID(), ReplayPermissions.isAdmin(player)))
         {
-            ctx.getSource().sendFailure(Component.literal("无权访问该录像"));
+            ctx.getSource().sendFailure(Component.literal(text("denied")));
             return null;
         }
         return data;
@@ -482,20 +506,25 @@ public final class PlayerScriptCommand
         ReplayData data = ReplayStorage.load(server, recordingId);
         if (data == null)
         {
-            player.sendSystemMessage(ReplayUi.text("录像不存在（可能已删除，请刷新面板）", ChatFormatting.RED));
+            player.sendSystemMessage(ReplayUi.text(text("missing"), ChatFormatting.RED));
             return false;
         }
         if (!ReplayPermissions.canView(data.metadata.access, data.metadata.ownerUuid,
                 player.getStringUUID(), ReplayPermissions.isAdmin(player)))
         {
-            player.sendSystemMessage(ReplayUi.text("无权访问该录像", ChatFormatting.RED));
+            player.sendSystemMessage(ReplayUi.text(text("denied"), ChatFormatting.RED));
             return false;
         }
+        return renderSetup(player, server, recordingId, data);
+    }
+
+    private static boolean renderSetup(ServerPlayer player, MinecraftServer server, String recordingId, ReplayData data)
+    {
         String participantUuid = SELECTED.getOrDefault(new SelectKey(player.getUUID(), recordingId), "");
         ReplayParticipant participant = data.participant(participantUuid);
         if (participant == null)
         {
-            player.sendSystemMessage(ReplayUi.text("参与者选择已失效，请重新选择", ChatFormatting.RED));
+            player.sendSystemMessage(ReplayUi.text(text("expired"), ChatFormatting.RED));
             return false;
         }
         Setup s = setup(player, recordingId);
@@ -518,38 +547,29 @@ public final class PlayerScriptCommand
     private static void sendSetupPanel(ServerPlayer player, String recordingId, String name,
                                        ReplayParticipant participant, int capturedTicks, Setup s, boolean multi)
     {
-        player.sendSystemMessage(ReplayUi.text("假人脚本", ChatFormatting.BOLD).copy()
+        String setup = "/playerscript setup " + recordingId;
+        player.sendSystemMessage(ReplayUi.text(text("title"), ChatFormatting.BOLD)
                 .append(ReplayUi.gray(" · " + name + " · " + fmtDuration(capturedTicks))));
-        player.sendSystemMessage(ReplayUi.line("参与者：",
-                ReplayUi.text(participant.name, ChatFormatting.WHITE),
-                multi ? ReplayUi.button("切换", "/playerscript setup " + recordingId,
-                        "多人录像先选参与者", ChatFormatting.YELLOW) : ReplayUi.gray("")));
-        player.sendSystemMessage(ReplayUi.line(
-                "假人：", ReplayUi.text(s.bot, ChatFormatting.WHITE), " ",
-                ReplayUi.suggest("修改", "/playerscript setup " + recordingId + " bot ",
-                        "点击后补齐假人名回车", ChatFormatting.YELLOW)));
-        player.sendSystemMessage(ReplayUi.line(
-                "执行：",
-                ReplayUi.text(s.infinite ? "无限循环" : s.count + " 次", ChatFormatting.WHITE), " ",
-                ReplayUi.suggest("修改", "/playerscript setup " + recordingId + " count ",
-                        "输入次数回车", ChatFormatting.YELLOW), " ",
-                s.infinite
-                        ? ReplayUi.suggest("改次数", "/playerscript setup " + recordingId + " count ",
-                                "输入次数回车", ChatFormatting.YELLOW)
-                        : ReplayUi.button("无限循环", "/playerscript setup " + recordingId + " inf",
-                                null, ChatFormatting.YELLOW)));
-        player.sendSystemMessage(ReplayUi.line(
-                "循环位置：",
-                ReplayUi.text(s.roundReset ? "每轮回到起点" : "接续当前位置", ChatFormatting.WHITE), " ",
-                ReplayUi.button("切换", "/playerscript setup " + recordingId + " mode "
-                        + (s.roundReset ? "continue" : "reset"),
-                        "回到起点=每轮开始前传送回本次执行的初始位置", ChatFormatting.YELLOW)));
-        player.sendSystemMessage(ReplayUi.gray("离线空档：已提取该参与者实际在线片段并顺接，面板/日志会保留该说明"));
-        player.sendSystemMessage(ReplayUi.gray("完成处理：自动下线"));
-        player.sendSystemMessage(ReplayUi.line(
-                ReplayUi.button("开始执行", "/playerscript run " + recordingId, null, ChatFormatting.GREEN),
-                " ",
-                ReplayUi.button("返回", "/playerrecord list", null, ChatFormatting.GRAY)));
+        player.sendSystemMessage(ReplayUi.line(text("participant"), " · ", participant.name, " ",
+                multi ? ReplayUi.button(text("swap"), setup, null, ChatFormatting.YELLOW) : ReplayUi.gray("")));
+        player.sendSystemMessage(ReplayUi.line(text("bot"), " · ", s.bot, " ",
+                ReplayUi.suggest(text("change"), setup + " bot ", null, ChatFormatting.YELLOW)));
+        player.sendSystemMessage(ReplayUi.line(text("runs"), " · ",
+                s.infinite ? text("loop") : text("repeat", s.count), " ",
+                ReplayUi.suggest(text("change"), setup + " count ", null, ChatFormatting.YELLOW), " ",
+                s.infinite ? ReplayUi.gray("") : ReplayUi.button(text("loop"), setup + " inf", null, ChatFormatting.YELLOW)));
+        player.sendSystemMessage(ReplayUi.line(text("position"), " · ", text(s.roundReset ? "reset" : "resume"), " ",
+                ReplayUi.button(text("swap"), setup + " mode " + (s.roundReset ? "continue" : "reset"),
+                        null, ChatFormatting.YELLOW)));
+        player.sendSystemMessage(ReplayUi.gray(text("finish")));
+        String launch = "/playerscript run " + recordingId;
+        //#if MC >= 12103
+        var start = ReplayUi.button(text("start"), launch, null, ChatFormatting.GREEN);
+        //#else
+        //$$ var start = ReplayUi.button(text("legacy"), launch + " force", text("legacy_hint"), ChatFormatting.YELLOW);
+        //#endif
+        player.sendSystemMessage(ReplayUi.line(start, " ",
+                ReplayUi.button(text("back"), "/playerscript list", null, ChatFormatting.GRAY)));
     }
 
     private static int setupBot(CommandContext<CommandSourceStack> ctx)
@@ -562,7 +582,7 @@ public final class PlayerScriptCommand
         String bot = StringArgumentType.getString(ctx, "假人名");
         if (bot.length() < 3 || bot.length() > 16 || !bot.matches("[A-Za-z0-9_]+"))
         {
-            ctx.getSource().sendFailure(Component.literal("假人名限 3~16 位字母数字下划线"));
+            ctx.getSource().sendFailure(Component.literal(text("bot_format")));
             return 0;
         }
         String id = PlayerReplayCommand.recordingId(ctx);
@@ -709,8 +729,8 @@ public final class PlayerScriptCommand
     /** 异步绑定前重新校验当前访问权限，旧设置页/旧请求不能绕过 */
     private static boolean canStillRun(MinecraftServer server, ServerPlayer player, String recordingId)
     {
-        ReplayData data = ReplayStorage.load(server, recordingId);
-        return data != null && ReplayPermissions.canView(data.metadata.access, data.metadata.ownerUuid,
+        ReplayStorage.ReplayEntry entry = ReplayStorage.entry(server, recordingId);
+        return entry != null && ReplayPermissions.canView(entry.access(), entry.ownerUuid(),
                 player.getStringUUID(), ReplayPermissions.isAdmin(player));
     }
 
@@ -748,17 +768,16 @@ public final class PlayerScriptCommand
             ctx.getSource().sendFailure(Component.literal("假人已被其他脚本控制: " + botName));
             return 0;
         }
-        ReplayData data = null;
-        for (var entry : ReplayStorage.listAll(ctx.getSource().getServer()))
+        MinecraftServer server = ctx.getSource().getServer();
+        var entry = PlayerReplayCommand.resolveEntry(server, player, name);
+        if (entry == null)
         {
-            if (entry.name().equals(name) && ReplayPermissions.canView(entry.access(), entry.ownerUuid(),
-                    player.getStringUUID(), ReplayPermissions.isAdmin(player)))
-            {
-                data = ReplayStorage.load(ctx.getSource().getServer(), entry.recordingId());
-                break;
-            }
+            ctx.getSource().sendFailure(Component.literal("找不到唯一可用的录像，请从补全中选择录像 ID: " + name));
+            return 0;
         }
-        if (data == null)
+        ReplayData data = ReplayStorage.load(server, entry.recordingId());
+        if (data == null || !ReplayPermissions.canView(data.metadata.access, data.metadata.ownerUuid,
+                player.getStringUUID(), ReplayPermissions.isAdmin(player)))
         {
             ctx.getSource().sendFailure(Component.literal("录像不存在、损坏或无权访问: " + name));
             return 0;
@@ -779,7 +798,7 @@ public final class PlayerScriptCommand
             ctx.getSource().sendFailure(Component.literal(e.getMessage()));
             return 0;
         }
-        CarpetScriptSession session = ScriptScheduler.bindExternal(fake, name, script,
+        CarpetScriptSession session = ScriptScheduler.bindExternal(fake, entry.name(), script,
                 CarpetScriptSession.RunMode.ONCE, 1, player.getUUID());
         if (session == null)
         {
@@ -787,7 +806,7 @@ public final class PlayerScriptCommand
             return 0;
         }
         ctx.getSource().sendSuccess(() -> Component.literal(
-                "脚本 " + name + " -> " + botName + "（外部假人，停止后不下线）"), false);
+                "脚本 " + entry.name() + " -> " + botName + "（外部假人，停止后不下线）"), false);
         return 1;
     }
 
@@ -925,21 +944,46 @@ public final class PlayerScriptCommand
         return 1;
     }
 
-    private static int list(CommandContext<CommandSourceStack> ctx)
+    private static String text(String key, Object... args)
+    {
+        return ServerI18n.tr("carpetprimaryuan.playerscript." + key, args).getString();
+    }
+
+    private static int list(CommandContext<CommandSourceStack> ctx, int requestedPage)
     {
         ServerPlayer player = player(ctx);
         if (player == null)
         {
             return 0;
         }
-        List<ReplayStorage.ReplayEntry> names = ReplayStorage.listAll(ctx.getSource().getServer());
-        if (names.isEmpty())
+        var entries = ReplayStorage.listVisible(ctx.getSource().getServer(),
+                player.getStringUUID(), ReplayPermissions.isAdmin(player));
+        if (entries.isEmpty())
         {
-            ctx.getSource().sendSuccess(() -> Component.literal("没有脚本录像"), false);
+            player.sendSystemMessage(ReplayUi.gray(text("empty")));
             return 1;
         }
-        String joined = String.join(", ", names.stream().map(ReplayStorage.ReplayEntry::name).toList());
-        ctx.getSource().sendSuccess(() -> Component.literal("脚本录像: " + joined), false);
+        int pageSize = 8;
+        int lastPage = 1 + (entries.size() - 1) / pageSize;
+        int page = Math.min(requestedPage, lastPage);
+        player.sendSystemMessage(ReplayUi.line(ReplayUi.text(text("library"), ChatFormatting.BOLD),
+                " · ", text("page", page, lastPage)));
+        int first = (page - 1) * pageSize;
+        for (var entry : entries.subList(first, first + Math.min(pageSize, entries.size() - first)))
+        {
+            player.sendSystemMessage(ReplayUi.line(ReplayUi.button(entry.name(),
+                    "/playerscript setup " + entry.recordingId(), text("choose"), ChatFormatting.AQUA),
+                    " · ", entry.ownerName(), " · ", fmtDuration(entry.durationTicks())));
+        }
+        if (lastPage > 1)
+        {
+            var nav = ReplayUi.line();
+            if (page > 1)
+                nav.append(ReplayUi.button(text("previous"), "/playerscript list " + (page - 1), null, ChatFormatting.AQUA));
+            if (page < lastPage)
+                nav.append(ReplayUi.button(text("next"), "/playerscript list " + (page + 1), null, ChatFormatting.AQUA));
+            player.sendSystemMessage(nav);
+        }
         return 1;
     }
 }

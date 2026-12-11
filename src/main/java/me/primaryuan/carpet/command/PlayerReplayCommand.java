@@ -32,7 +32,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -1045,7 +1047,13 @@ public final class PlayerReplayCommand
                     ReplayUi.button("取消", "/playerrecord", null, ChatFormatting.GRAY)));
             return 1;
         }
-        ReplayRecorder.discard(task);
+        if (!ReplayRecorder.discard(ctx.getSource().getServer(), task))
+        {
+            ctx.getSource().sendFailure(me.primaryuan.carpet.i18n.ServerI18n.tr(
+                    task.saving() ? "carpetprimaryuan.playerrecord.discard.saving"
+                            : "carpetprimaryuan.playerrecord.discard.failed"));
+            return 0;
+        }
         sendMainPanel(player, false);
         return 1;
     }
@@ -1301,12 +1309,20 @@ public final class PlayerReplayCommand
         return value != null && value.regionMatches(true, 0, prefix, 0, prefix.length());
     }
 
-    private static List<String> recordingCandidates(List<ReplayStorage.ReplayEntry> entries, String prefix)
+    static List<String> recordingCandidates(List<ReplayStorage.ReplayEntry> entries, String prefix)
     {
-        Map<String, Integer> nameCounts = new HashMap<>();
+        Map<String, Integer> aliasCounts = new HashMap<>();
+        var ids = new HashSet<String>();
         for (ReplayStorage.ReplayEntry entry : entries)
         {
-            nameCounts.merge(entry.name(), 1, Integer::sum);
+            String title = entry.name().toLowerCase(Locale.ROOT);
+            String owner = entry.ownerName().toLowerCase(Locale.ROOT);
+            ids.add(entry.recordingId().toLowerCase(Locale.ROOT));
+            aliasCounts.merge(title, 1, Integer::sum);
+            if (!title.equals(owner))
+            {
+                aliasCounts.merge(owner, 1, Integer::sum);
+            }
         }
         List<String> out = new ArrayList<>();
         for (ReplayStorage.ReplayEntry entry : entries)
@@ -1314,7 +1330,9 @@ public final class PlayerReplayCommand
             if (matchesPrefix(entry.recordingId(), prefix) || matchesPrefix(entry.name(), prefix)
                     || matchesPrefix(entry.ownerName(), prefix))
             {
-                out.add(nameCounts.get(entry.name()) == 1 ? entry.name() : entry.recordingId());
+                String title = entry.name().toLowerCase(Locale.ROOT);
+                boolean unique = aliasCounts.get(title) == 1 && !ids.contains(title);
+                out.add(unique ? entry.name() : entry.recordingId());
             }
         }
         return out;
@@ -1508,51 +1526,6 @@ public final class PlayerReplayCommand
         return found;
     }
 
-    static String participantUuid(CommandContext<CommandSourceStack> ctx)
-    {
-        String raw = argumentOrNull(ctx, "参与者UUID");
-        String recordingId = recordingId(ctx);
-        if (raw == null || recordingId == null)
-        {
-            return raw;
-        }
-        ReplayData data = ReplayStorage.load(ctx.getSource().getServer(), recordingId);
-        if (data == null)
-        {
-            return raw;
-        }
-        ReplayParticipant participant = resolveParticipant(data, raw);
-        return participant == null ? raw : participant.uuid;
-    }
-
-    static ReplayParticipant resolveParticipant(ReplayData data, String input)
-    {
-        if (input == null)
-        {
-            return null;
-        }
-        for (ReplayParticipant participant : data.participants)
-        {
-            if (participant.uuid.equalsIgnoreCase(input))
-            {
-                return participant;
-            }
-        }
-        ReplayParticipant found = null;
-        for (ReplayParticipant participant : data.participants)
-        {
-            if (participant.name.equalsIgnoreCase(input))
-            {
-                if (found != null)
-                {
-                    return null;
-                }
-                found = participant;
-            }
-        }
-        return found;
-    }
-
     static String taskParticipantUuid(CommandContext<CommandSourceStack> ctx)
     {
         String raw = argumentOrNull(ctx, "玩家UUID");
@@ -1612,19 +1585,11 @@ public final class PlayerReplayCommand
 
     static List<ReplayStorage.ReplayEntry> accessibleEntries(MinecraftServer server, ServerPlayer player, String from)
     {
-        boolean isAdmin = admin(player);
-        List<ReplayStorage.ReplayEntry> all = new ArrayList<>();
-        for (ReplayStorage.ReplayEntry e : ReplayStorage.listAll(server))
+        String viewer = player.getStringUUID();
+        List<ReplayStorage.ReplayEntry> all = new ArrayList<>(ReplayStorage.listVisible(server, viewer, admin(player)));
+        if ("mine".equals(from))
         {
-            if (!ReplayPermissions.canView(e.access(), e.ownerUuid(), player.getStringUUID(), isAdmin))
-            {
-                continue;
-            }
-            if ("mine".equals(from) && !e.ownerUuid().equals(player.getStringUUID()))
-            {
-                continue;
-            }
-            all.add(e);
+            all.removeIf(entry -> !entry.ownerUuid().equals(viewer));
         }
         if ("fav".equals(from))
         {

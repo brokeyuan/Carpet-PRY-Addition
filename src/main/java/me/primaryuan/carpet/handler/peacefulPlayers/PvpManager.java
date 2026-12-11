@@ -47,7 +47,7 @@ public final class PvpManager {
 
     private static final PvpStore STORE = new PvpStore();
 
-    private static final class PvpStore extends PryJsonStore {
+    static class PvpStore extends PryJsonStore {
         /** 全服默认 PVP 状态（仅 /pvp set @a 时更新；此后新登记玩家跟随此值） */
         private String defaultState = STATE_ON;
 
@@ -57,7 +57,7 @@ public final class PvpManager {
          */
         private final Map<String, String> playerStates = new HashMap<>();
 
-        private PvpStore() {
+        PvpStore() {
             super("PVP", "pvp.json", Scope.WORLD, 1, "carpet-pry-pvp.json");
         }
 
@@ -95,6 +95,27 @@ public final class PvpManager {
             }
             data.add("players", playersObj);
             return data;
+        }
+
+        boolean setPlayerState(String playerName, String state) {
+            JsonObject candidate = collectData();
+            candidate.getAsJsonObject("players").addProperty(playerName, state);
+            return commit(candidate);
+        }
+
+        boolean setGlobalState(String state) {
+            JsonObject candidate = new JsonObject();
+            candidate.addProperty("default", state);
+            candidate.add("players", new JsonObject());
+            return commit(candidate);
+        }
+
+        private boolean commit(JsonObject candidate) {
+            if (!saveData(candidate)) {
+                return false;
+            }
+            applyData(candidate);
+            return true;
         }
 
         @Override
@@ -154,6 +175,7 @@ public final class PvpManager {
 
     public static void onServerClosed() {
         STORE.detach();
+        soundCooldowns.clear();
     }
 
     // ===== 状态查询 =====
@@ -216,17 +238,15 @@ public final class PvpManager {
     public static void registerPlayer(ServerPlayer player) {
         String name = CommandSupport.profileName(player);
         if (!STORE.playerStates.containsKey(name)) {
-            STORE.playerStates.put(name, STORE.defaultState);
-            STORE.save();
+            STORE.setPlayerState(name, STORE.defaultState);
         }
     }
 
     /**
      * 设置单个玩家的 PVP 状态（"on"/"off"）。
      */
-    public static void setPlayerState(String playerName, String state) {
-        STORE.playerStates.put(playerName, state);
-        STORE.save();
+    public static boolean setPlayerState(String playerName, String state) {
+        return STORE.setPlayerState(playerName, state);
     }
 
     /**
@@ -237,10 +257,8 @@ public final class PvpManager {
      *      之后玩家才可重新调整自己的 PVP。
      * 新加入的玩家始终跟随默认状态。
      */
-    public static void setGlobalState(String state) {
-        STORE.defaultState = state;
-        STORE.playerStates.clear();
-        STORE.save();
+    public static boolean setGlobalState(String state) {
+        return STORE.setGlobalState(state);
     }
 
     /**
