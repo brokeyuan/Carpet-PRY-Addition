@@ -46,5 +46,9 @@ public interface BrushPlayerView {
     record Surface(Vec3 point, Vec3 normal) {
     }
 
+    default void preview(BrushStroke stroke, Vec3 point, boolean erasing) {}
+
+    void actionBar(Component msg);
+
     void message(Component msg);
 }

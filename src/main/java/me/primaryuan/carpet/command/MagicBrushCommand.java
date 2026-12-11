@@ -37,6 +37,13 @@ public class MagicBrushCommand {
             new PryActionPanel.Action("brush_on", "on"), new PryActionPanel.Action("brush_off", "off"),
             new PryActionPanel.Action("pen_down", "pen down"), new PryActionPanel.Action("pen_up", "pen up"),
             new PryActionPanel.Action("undo", "undo"), new PryActionPanel.Action("redo", "redo"));
+    private static final List<PryActionPanel.Action> TOOLS = List.of(
+            new PryActionPanel.Action("ink", "tool ink"), new PryActionPanel.Action("block", "tool block"),
+            new PryActionPanel.Action("item", "tool item"), new PryActionPanel.Action("eraser", "tool eraser"),
+            new PryActionPanel.Action("restore_erase", "restore"));
+    private static final PryActionPanel.Action SNAP_ON = new PryActionPanel.Action("snap_on", "snap on");
+    private static final PryActionPanel.Action SNAP_OFF = new PryActionPanel.Action("snap_off", "snap off");
+
     private static final List<String> WIDTHS = List.of("0.03", "0.08", "0.25", "0.5", "1.0");
     private static final List<String> DEPTHS = List.of("0.5", "2", "4", "8", "16");
     private static final List<String> SMOOTHNESS = List.of("0", "1", "2", "3");
@@ -53,6 +60,14 @@ public class MagicBrushCommand {
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             var actions = new ArrayList<>(CONTROLS);
+            actions.addAll(TOOLS);
+            actions.add(SNAP_ON);
+            actions.add(SNAP_OFF);
+            var tool = Commands.literal("tool");
+            for (var value : BrushSession.Tool.values()) {
+                tool.then(Commands.literal(value.name().toLowerCase(Locale.ROOT)).executes(ctx ->
+                        configure(ctx, session -> session.setTool(value))));
+            }
             actions.add(new PryActionPanel.Action("color_auto", "color auto"));
             for (DyeColor color : DyeColor.values()) {
                 actions.add(new PryActionPanel.Action("color_" + color.getName(), "color " + color.getName()));
@@ -100,6 +115,13 @@ public class MagicBrushCommand {
                                         return builder.buildFuture();
                                     })
                                     .executes(MagicBrushCommand::smooth)))
+                    .then(tool)
+                    .then(Commands.literal("snap")
+                            .then(Commands.literal("on").executes(ctx -> configure(ctx, s -> s.setSnapping(true))))
+                            .then(Commands.literal("off").executes(ctx -> configure(ctx, s -> s.setSnapping(false)))))
+                    .then(Commands.literal("restore").executes(ctx -> restore(ctx, null))
+                            .then(Commands.argument("stroke", net.minecraft.commands.arguments.UuidArgument.uuid())
+                                    .executes(ctx -> restore(ctx, net.minecraft.commands.arguments.UuidArgument.getUuid(ctx, "stroke")))))
                     .then(Commands.literal("undo").executes(MagicBrushCommand::undo))
                     .then(Commands.literal("redo").executes(MagicBrushCommand::redo))
                     .then(Commands.literal("clear").executes(MagicBrushCommand::clear))
@@ -132,9 +154,16 @@ public class MagicBrushCommand {
         source.sendSystemMessage(FakeGameUi.line(CONTROLS.get(1).button("magicbrush"),
                 CONTROLS.get(drawing ? 3 : 2).button("magicbrush"),
                 CONTROLS.get(4).button("magicbrush"), CONTROLS.get(5).button("magicbrush")));
+        var tools = Component.empty();
+        for (var action : TOOLS) {
+            tools.append(action.button("magicbrush", PryActionPanel.text(action.id()),
+                    action.id().equalsIgnoreCase(session.tool().name())));
+        }
+        tools.append((session.snapping() ? SNAP_OFF : SNAP_ON).button("magicbrush"));
+        source.sendSystemMessage(tools);
         var colors = Component.empty().append(PryActionPanel.text("color") + " ")
                 .append(new PryActionPanel.Action("color_auto", "color auto")
-                        .button("magicbrush", PryActionPanel.text("color_auto"), session.forcedColor() == null));
+                        .button("magicbrush", PryActionPanel.text("color_auto"), session.tool() == BrushSession.Tool.AUTO));
         for (DyeColor color : DyeColor.values()) {
             var action = new PryActionPanel.Action("color_" + color.getName(), "color " + color.getName());
             String title = ServerI18n.tr("carpetprimaryuan.command.pry.panel.color_" + color.getName()).getString();
@@ -208,7 +237,8 @@ public class MagicBrushCommand {
         }
         var mode = session.forcedColor() != null
                 ? ServerI18n.tr("carpetprimaryuan.magicbrush.color.fixed", session.forcedColor().getName())
-                : ServerI18n.tr("carpetprimaryuan.magicbrush.color.follow");
+                : session.tool() == BrushSession.Tool.AUTO ? ServerI18n.tr("carpetprimaryuan.magicbrush.color.follow")
+                : ServerI18n.tr("carpetprimaryuan.command.pry.panel." + session.tool().name().toLowerCase(Locale.ROOT));
         player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.status",
                 ServerI18n.tr(session.penState() == BrushSession.PenState.DRAWING
                         ? "carpetprimaryuan.magicbrush.pen_down"
@@ -308,6 +338,33 @@ public class MagicBrushCommand {
             return 0;
         }
         player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.smooth.set", value));
+        return 1;
+    }
+
+    private static int configure(CommandContext<CommandSourceStack> ctx,
+                                 java.util.function.Predicate<BrushSession> change) {
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
+        if (player == null) return 0;
+        BrushSession session = MagicBrushManager.get(player);
+        if (session == null) {
+            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.not_active"));
+            return 0;
+        }
+        return change.test(session) ? 1 : 0;
+    }
+
+    private static int restore(CommandContext<CommandSourceStack> ctx, UUID expected) {
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
+        if (player == null) return 0;
+        String dim = MagicBrushServices.dimensionId((ServerLevel) player.level());
+        var result = MagicBrushServices.repository().restoreErased(player.getUUID(), dim,
+                CommandSupport.isAdmin(ctx.getSource()), expected);
+        if (!result.ok()) {
+            sendHistoryFailure(player, result, "carpetprimaryuan.magicbrush.undo.empty");
+            return 0;
+        }
+        MagicBrushServices.renderer().ensureStroke(MagicBrushServices.server(), result.affected().get(0));
+        player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.redo.ok"));
         return 1;
     }
 

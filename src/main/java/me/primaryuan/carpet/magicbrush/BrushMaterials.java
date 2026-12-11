@@ -40,9 +40,13 @@ public final class BrushMaterials {
         return "item:" + itemId(item);
     }
 
+    static String itemMaterial(ItemStack stack) {
+        return stack.isEmpty() ? DEFAULT : "item:" + itemId(stack.getItem());
+    }
+
     /** 材质语法校验（存档读取用，只查格式与染料名，不查注册表） */
     public static boolean isValidSyntax(String material) {
-        if (material.startsWith("dye:")) {
+        if (material.startsWith("dye:") || material.startsWith("ink:")) {
             return BrushColors.isValid(material.substring(4));
         }
         if (material.startsWith("block:") || material.startsWith("item:")) {
@@ -54,7 +58,7 @@ public final class BrushMaterials {
 
     /** 材质 → 方块外观（dye 对应混凝土，block 对应默认方块态；item 返回 null） */
     public static BlockState blockFor(String material) {
-        if (material.startsWith("dye:")) {
+        if (material.startsWith("dye:") || material.startsWith("ink:")) {
             net.minecraft.world.item.DyeColor dye = BrushColors.byName(material.substring(4));
             return dye == null ? null : BrushColors.concreteFor(dye);
         }

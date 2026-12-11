@@ -51,6 +51,7 @@ class BrushSessionStateTest {
         boolean passenger = false;
         String dim = "minecraft:overworld";
         List<Component> messages = new ArrayList<>();
+        List<Component> actionBar = new ArrayList<>();
         /** 贴面探测脚本：from→to 命中表面；null = 空中 */
         java.util.function.BiPredicate<Vec3, Vec3> wallHit = (from, to) -> false;
         Vec3 wallPoint = new Vec3(0, 64, 2);
@@ -71,6 +72,7 @@ class BrushSessionStateTest {
         @Override public Surface probe(Vec3 from, Vec3 to) {
             return wallHit.test(from, to) ? new Surface(wallPoint, wallNormal) : null;
         }
+        @Override public void actionBar(Component msg) { actionBar.add(msg); }
         @Override public void message(Component msg) { messages.add(msg); }
     }
 
@@ -483,6 +485,20 @@ class BrushSessionStateTest {
                 "等待超时后必须清理活动尾段，不能无限保留");
     }
 
+    @Test
+    void savingAStrokeConfirmsInTheActionBarOnly() {
+        var s = session();
+        s.startPen();
+        s.tick();
+        player.view = new Vec3(0.3, 0, 1).normalize();
+        s.tick();
+        assertTrue(s.endPen());
+
+        assertEquals(1, player.actionBar.size());
+        assertTrue(player.messages.isEmpty());
+        assertEquals(1, repo.strokesIn("minecraft:overworld").size());
+    }
+
     /** 空笔不保存（起点=终点） */
     @Test
     void emptyStrokeNotSaved() {
@@ -507,8 +523,8 @@ class BrushSessionStateTest {
         s2.startPen();
         s2.setColor(net.minecraft.world.item.DyeColor.BLUE);
 
-        assertEquals("dye:red", s1.strokeMaterial(), "s1 材质不受 s2 影响");
-        assertEquals("dye:blue", s2.strokeMaterial(), "s2 材质不受 s1 影响");
+        assertEquals("ink:red", s1.strokeMaterial(), "s1 材质不受 s2 影响");
+        assertEquals("ink:blue", s2.strokeMaterial(), "s2 材质不受 s1 影响");
     }
 
     /** color auto 恢复跟随手持，固定色时不被手持覆盖 */
@@ -516,7 +532,7 @@ class BrushSessionStateTest {
     void colorAutoRestoresHeldItemFollow() {
         var s = session();
         s.setColor(net.minecraft.world.item.DyeColor.RED);
-        assertEquals("dye:red", s.strokeMaterial());
+        assertEquals("ink:red", s.strokeMaterial());
         player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_PLANKS);
         s.setColor(null);
         assertEquals("block:minecraft:oak_planks", s.strokeMaterial());
@@ -527,13 +543,14 @@ class BrushSessionStateTest {
     void emptyHandDefaultsToWhite() {
         var s = session();
         s.startPen();
-        assertEquals("dye:white", s.strokeMaterial());
+        assertEquals("ink:white", s.strokeMaterial());
     }
 
     /** 落笔中换手持物：提交本笔并立即以新材质续笔；固定颜色时不拆 */
     @Test
     void materialChangeSplitsStroke() {
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         s.startPen();
         assertEquals("dye:white", s.strokeMaterial());
         player.view = new Vec3(0.3, 0, 1).normalize();
@@ -551,13 +568,14 @@ class BrushSessionStateTest {
         player.view = new Vec3(0.9, 0, 1).normalize();
         s.tick();
         assertEquals(BrushSession.PenState.DRAWING, s.penState(), "固定颜色时换物不拆段");
-        assertEquals("dye:red", s.strokeMaterial());
+        assertEquals("ink:red", s.strokeMaterial());
     }
 
     /** 副手非空时优先作为材质与 READY 笔尖来源 */
     @Test
     void offhandHasPriorityForMaterialAndPreview() {
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK);
         net.minecraft.world.item.ItemStack offhand =
                 new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_PLANKS);
@@ -577,6 +595,7 @@ class BrushSessionStateTest {
     @Test
     void offhandSupportsDyeBlockAndItemMaterials() {
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         player.offhand = new net.minecraft.world.item.ItemStack(
                 net.minecraft.world.item.Items.DYE.red());
         assertTrue(s.startPen());
@@ -597,6 +616,7 @@ class BrushSessionStateTest {
     @Test
     void emptyHandsPaintWhiteAndClearingOffhandFallsBackToMain() {
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         assertEquals("dye:white", s.statusMaterial());
 
         player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK);
@@ -619,14 +639,14 @@ class BrushSessionStateTest {
         player.offhand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK);
 
         assertTrue(s.startPen());
-        assertEquals("dye:red", s.strokeMaterial());
+        assertEquals("ink:red", s.strokeMaterial());
         s.tick();
         player.eye = new Vec3(0.3, 64, 0);
         player.offhand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_PLANKS);
         s.tick();
 
         assertEquals(BrushSession.PenState.DRAWING, s.penState());
-        assertEquals("dye:red", s.strokeMaterial());
+        assertEquals("ink:red", s.strokeMaterial());
         assertTrue(repo.strokesIn(player.dim).isEmpty(), "固定颜色时换物不应拆笔");
         assertTrue(s.endPen());
         assertEquals(1, repo.strokesIn(player.dim).size());
@@ -636,6 +656,7 @@ class BrushSessionStateTest {
     @Test
     void sameResolvedMaterialDoesNotSplitStroke() {
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_PLANKS);
         assertTrue(s.startPen());
         s.tick();
@@ -670,6 +691,7 @@ class BrushSessionStateTest {
     @Test
     void autoMaterialChangeKeepsBoundaryPointConnected() {
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK);
         assertTrue(s.startPen());
         s.tick();
@@ -705,6 +727,7 @@ class BrushSessionStateTest {
         BrushRepository failingRepo = new BrushRepository(failingStore);
         failingRepo.load();
         var s = new BrushSession(player, player.dim, failingRepo, host);
+        s.setTool(BrushSession.Tool.AUTO);
         player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK);
         assertTrue(s.startPen());
         s.tick();
@@ -723,6 +746,7 @@ class BrushSessionStateTest {
     @Test
     void statusMaterialShowsReadySelectionAndDrawingCapture() {
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK);
         assertEquals("item:minecraft:stick", s.statusMaterial());
 
@@ -737,10 +761,10 @@ class BrushSessionStateTest {
         assertEquals("dye:red", s.statusMaterial());
 
         s.setColor(net.minecraft.world.item.DyeColor.WHITE);
-        assertEquals("dye:white", s.statusMaterial());
+        assertEquals("ink:white", s.statusMaterial());
         player.offhand = net.minecraft.world.item.ItemStack.EMPTY;
         player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK);
-        assertEquals("dye:white", s.statusMaterial(), "固定颜色不受双手影响");
+        assertEquals("ink:white", s.statusMaterial(), "固定颜色不受双手影响");
 
         s.setColor(null);
         assertEquals("item:minecraft:stick", s.statusMaterial());
@@ -750,6 +774,7 @@ class BrushSessionStateTest {
     @Test
     void readyTipReceivesStrokeWidth() {
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         s.setWidth(0.5f);
         s.tick();
         assertEquals(0.5f, host.lastTipWidth);
@@ -983,6 +1008,7 @@ class BrushSessionStateTest {
         host.deferDisplays = true;
         player.wallHit = (from, to) -> true;
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         assertTrue(s.startPen());
         player.eye = new Vec3(0, 64, 0);
         s.tick();
@@ -1011,6 +1037,7 @@ class BrushSessionStateTest {
         host.deferDisplays = true;
         player.wallHit = (from, to) -> true;
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         assertTrue(s.startPen());
         player.eye = new Vec3(0, 64, 0);
         s.tick();
@@ -1110,6 +1137,7 @@ class BrushSessionStateTest {
     void materialChangeKeepsOldTail() {
         host.deferDisplays = true;
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK);
         assertTrue(s.startPen());
         player.eye = new Vec3(0, 64, 0);
@@ -1131,6 +1159,7 @@ class BrushSessionStateTest {
     void penUpThenImmediatePenDownKeepsTail() {
         host.deferDisplays = true;
         var s = session();
+        s.setTool(BrushSession.Tool.AUTO);
         assertTrue(s.startPen());
         player.eye = new Vec3(0, 64, 0);
         s.tick();
@@ -1191,4 +1220,92 @@ class BrushSessionStateTest {
             }
         }
     }
+    @Test
+    void sideViewSnapsBeyondConfiguredDepthAndNextPointStaysNearJoin() {
+        var s = session();
+        Vec3 joint = new Vec3(0,64,6);
+        var stroke = new BrushStroke(UUID.randomUUID(), player.id, player.dim, 1,
+                "dye:red", 0.08f, List.of(joint.add(0,0,-1), joint));
+        assertTrue(repo.commit(stroke).ok());
+        player.eye = joint.add(-8,0,0);
+        player.view = new Vec3(1,0,0);
+        assertTrue(s.setDepth(2));
+        s.tick();
+        assertEquals(joint, host.lastTipPos);
+        assertTrue(s.startPen());
+        assertEquals(joint, s.currentPoints().get(0));
+        assertEquals(8, s.depth(), 1e-6);
+        player.view = new Vec3(1,0.02,0).normalize();
+        s.tick();
+        assertTrue(s.currentPoints().size() >= 2);
+        assertTrue(s.currentPoints().get(1).distanceTo(joint) < 0.2);
+    }
+
+    @Test
+    void erasingRechecksOwnerAndRestoresOriginalDataOnlyOnce() {
+        var stroke = new BrushStroke(UUID.randomUUID(), player.id, player.dim, 1,
+                "item:minecraft:stick", 0.08f, List.of(new Vec3(3,64,6), new Vec3(5,64,6)));
+        assertTrue(repo.commit(stroke).ok());
+        UUID admin = UUID.randomUUID();
+        assertFalse(repo.erase(admin, player.dim, stroke.id(), false).ok());
+        assertTrue(repo.erase(admin, player.dim, stroke.id(), true).ok());
+        assertFalse(repo.restoreErased(admin, player.dim, false, stroke.id()).ok());
+        assertFalse(repo.restoreErased(admin, player.dim, true, UUID.randomUUID()).ok());
+        assertTrue(repo.restoreErased(admin, player.dim, true, stroke.id()).ok());
+        assertSame(stroke, repo.strokesIn(player.dim).get(0));
+        assertFalse(repo.restoreErased(admin, player.dim, true, stroke.id()).ok());
+    }
+
+    @Test
+    void inkKeepsLastDyeWhenHoldingATool() {
+        var s = session();
+        player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DYE.red());
+        assertEquals("ink:red", s.statusMaterial());
+        player.hand = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK);
+        assertEquals("ink:red", s.statusMaterial());
+        s.setTool(BrushSession.Tool.ITEM);
+        assertEquals("item:minecraft:stick", s.statusMaterial());
+    }
+
+    @Test
+    void distantGalleryIsAbsentFromCachedLocalCandidates() {
+        var dim = player.dim;
+        var farPoint = new Vec3(1200,64,0);
+        var far = new BrushStroke(UUID.randomUUID(), player.id, dim, 1,
+                "dye:red", 0.08f, List.of(farPoint, farPoint.add(1,0,0)));
+        assertTrue(repo.commit(far).ok());
+        var cell = BrushNeighborhood.Cell.at(dim, player.eye());
+        var old = repo.neighborhood();
+        assertTrue(old.around(cell).isEmpty());
+        assertSame(old.around(cell), old.around(cell));
+        var edge = new Vec3(31,64,0);
+        var near = new BrushStroke(UUID.randomUUID(), player.id, dim, 2,
+                "ink:white", 0.08f, List.of(edge, edge.add(2,0,0)));
+        assertTrue(repo.commit(near).ok());
+        assertEquals(List.of(near), repo.neighborhood().around(cell));
+        assertTrue(repo.undo(player.id, dim).ok());
+        assertTrue(repo.neighborhood().around(cell).isEmpty());
+    }
+
+    @Test
+    void activityGetsAnAvailableSlotBeforeCloserHistory() {
+        var live = new BrushDisplayBudget.Candidate("live", 16, true);
+        var old = new BrushDisplayBudget.Candidate("old", 1);
+        assertEquals(List.of(live), BrushDisplayBudget.chooseCreates(List.of(old, live), 1, 64));
+    }
+
+    @Test
+    void saveAndReloadPreserveLegacyRodAndNewInk() {
+        var a = new Vec3(0,64,2);
+        for (String material : List.of("dye:red", "ink:red", "item:minecraft:stick")) {
+            assertTrue(repo.commit(new BrushStroke(UUID.randomUUID(), player.id, player.dim, 1,
+                    material, 0.08f, new Vec3(0,0,-1), List.of(a, a.add(1,0,0)))).ok());
+        }
+        var file = tempDir.resolve("test.json");
+        var loaded = new BrushRepository(new BrushStore(file, BrushStore.realIO(file)));
+        loaded.load();
+        assertEquals(List.of("dye:red", "ink:red", "item:minecraft:stick"),
+                loaded.strokesIn(player.dim).stream().map(BrushStroke::material).toList());
+    }
+
 }

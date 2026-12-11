@@ -126,6 +126,9 @@ public class BrushStore {
                 material = "dye:" + requireString(o, "color");
             } else {
                 material = requireString(o, "material");
+                if (material.startsWith("dye:") && o.has("flatInk") && o.get("flatInk").getAsBoolean()) {
+                    material = "ink:" + material.substring(4);
+                }
             }
             if (!BrushMaterials.isValidSyntax(material)) {
                 throw new IllegalArgumentException("bad material " + material);
@@ -291,7 +294,9 @@ public class BrushStore {
             o.addProperty("owner", s.owner().toString());
             o.addProperty("dimension", s.dimension());
             o.addProperty("createdAt", s.createdAt());
-            o.addProperty("material", s.material());
+            boolean ink = s.material().startsWith("ink:");
+            o.addProperty("material", ink ? "dye:" + s.material().substring(4) : s.material());
+            if (ink) o.addProperty("flatInk", true);
             o.addProperty("width", s.width());
             if (s.normal() != null) {
                 JsonArray na = new JsonArray();

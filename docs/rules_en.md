@@ -660,7 +660,9 @@ With the rule off the whole tree is hidden and a running session ends safely. Th
 
 ### magicBrush - Magic Brush (experimental)
 
-`/magicbrush` enters painting mode with the tip probing up to depth blocks along the crosshair and resting on the first colliding block surface (air positioning when no hit); F starts/stops drawing 3D strokes. Walk, jump and look around freely — strokes are fixed in world coordinates. Strokes cross brick gaps on the same plane and auto-split when leaving the wall or rounding a corner. The stroke look follows the held item: a non-empty offhand takes priority, otherwise the main hand; dyes become concrete rods of that color, blocks paint with that block, other items leave item-texture streaks; `color` fixes a color. Width 0.03~1.0 blocks, smoothness 0~3 ticks, sneak+F/scroll vanilla hotkey tuning, undo/redo/clear, admin clearing per player/dimension/globally, JSON persistence (atomic write + read-only protection).
+Ink is the default. Dyes change its color, which is retained when switching to a tool. Ink lies flat on walls and has thickness in the air. Aim at a visible endpoint to join it from another angle. The eraser removes one stroke at a time; level-4 administrators can erase other players’ strokes.
+
+`/magicbrush` enters painting mode with the tip probing up to depth blocks along the crosshair and resting on the first colliding block surface (air positioning when no hit); F starts/stops drawing 3D strokes. Walk, jump and look around freely — strokes are fixed in world coordinates. Strokes cross brick gaps on the same plane and auto-split when leaving the wall or rounding a corner. In legacy auto mode (`color auto`), the stroke follows the held item: a non-empty offhand takes priority, otherwise the main hand; dyes become concrete rods of that color, blocks paint with that block, other items leave item-texture streaks; `color` fixes a color. Width 0.03~1.0 blocks, smoothness 0~3 ticks, sneak+F/scroll vanilla hotkey tuning, undo/redo/clear, admin clearing per player/dimension/globally, JSON persistence (atomic write + read-only protection).
 
 | Property | Value |
 |----------|-------|

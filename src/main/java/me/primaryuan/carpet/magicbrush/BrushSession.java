@@ -146,6 +146,55 @@ public final class BrushSession {
     private PenState state = PenState.READY;
     /** 固定颜色覆盖；null = 笔触跟随手持物品 */
     private DyeColor forcedColor;
+    public enum Tool { INK, BLOCK, ITEM, AUTO, ERASER }
+    private Tool tool = Tool.INK;
+    private DyeColor ink = DyeColor.WHITE;
+    private boolean snap = true;
+    private BrushTarget selection;
+    private int previewTicks;
+    private BrushNeighborhood lastIndex;
+    private Vec3 lastAimEye;
+    private Vec3 lastAimView;
+    private boolean lastErase;
+    private int aimAge;
+    private Vec3 joinOffset = Vec3.ZERO;
+
+    private BrushTarget previewTarget() {
+        var index = repository.neighborhood();
+        boolean erase = tool == Tool.ERASER;
+        Vec3 eye = player.eye();
+        Vec3 view = player.view();
+        if (lastIndex != index || erase != lastErase || !eye.equals(lastAimEye)
+                || !view.equals(lastAimView) || ++aimAge >= 4) {
+            selection = BrushTarget.pick(repository, player, !erase);
+            lastIndex = index;
+            lastErase = erase;
+            lastAimEye = eye;
+            lastAimView = view;
+            aimAge = 0;
+        }
+        return selection;
+    }
+
+
+    public Tool tool() { return tool; }
+    public boolean snapping() { return snap; }
+    public boolean setSnapping(boolean value) { snap = value; return true; }
+    public boolean setTool(Tool value) {
+        if (!endPen()) return false;
+        tool = value;
+        forcedColor = null;
+        selection = null;
+        lastIndex = null;
+        return true;
+    }
+
+    BrushTarget eraseTarget() {
+        BrushTarget aim = BrushTarget.pick(repository, player, false);
+        return aim != null && selection != null && aim.stroke().id().equals(selection.stroke().id())
+                ? aim : null;
+    }
+
     /** 本笔材质（落笔时捕获，见 BrushMaterials） */
     private String strokeMaterial = BrushMaterials.DEFAULT;
     private float width = (float) BrushLimits.DEFAULT_WIDTH;
@@ -263,6 +312,11 @@ public final class BrushSession {
 
     /** 落笔（幂等）：只读与额度预检，不足时提示并拒绝 */
     public boolean startPen() {
+        return startPen(true);
+    }
+
+    private boolean startPen(boolean userAction) {
+        if (tool == Tool.ERASER) return false;
         if (state == PenState.DRAWING) {
             return true;
         }
@@ -293,7 +347,31 @@ public final class BrushSession {
         liveHoldTicks = 0;
         clearHandoff();
         strokeMaterial = currentMaterial();
+        joinOffset = Vec3.ZERO;
         state = PenState.DRAWING;
+        if (snap && userAction) {
+            BrushTarget target = BrushTarget.pick(repository, player, true);
+            if (target != null) {
+                depth = player.eye().distanceTo(target.point());
+                var surface = cursorNow();
+                if (target.stroke().wall()) {
+                    double reach = Math.min(BrushLimits.MAX_DEPTH, depth + target.stroke().width() + width);
+                    var hit = player.probe(player.eye(), BrushGeometry.cursor(player.eye(), player.view(), reach));
+                    if (hit != null && hit.normal().dot(target.stroke().normal()) > 0.99
+                            && hit.point().distanceTo(target.point()) <= target.stroke().width() + width) {
+                        depth = reach;
+                        surface = cursorNow();
+                    }
+                }
+                if (!surface.wall() || surface.point().distanceTo(target.point()) <= 0.35) {
+                    if (!surface.wall()) joinOffset = target.point().subtract(surface.point());
+                    seedStroke(new BrushGeometry.Cursor(target.point(), surface.normal()));
+                    if (surface.wall()) {
+                        strokePlaneOffset = BrushGeometry.planeOffset(surface.normal(), surface.point());
+                    }
+                }
+            }
+        }
         host.clearLiveSegment(player.uuid());
         // 笔尖继续保留并随绘制前端更新；活动段从同一 cursor 起步，
         // 落笔瞬间不产生“笔尖消失/线头另起”的空档。
@@ -347,7 +425,9 @@ public final class BrushSession {
         if (state == PenState.DRAWING && !endPen()) {
             return false;
         }
+        tool = dye == null ? Tool.AUTO : Tool.INK;
         forcedColor = dye;
+        if (dye != null) ink = dye;
         strokeMaterial = currentMaterial();
         return true;
     }
@@ -456,10 +536,19 @@ public final class BrushSession {
 
     /** 当前应使用的笔触材质：固定颜色优先，否则副手优先、主手其次 */
     private String currentMaterial() {
-        if (forcedColor != null) {
-            return "dye:" + forcedColor.getName();
-        }
-        return BrushMaterials.fromItem(materialItem());
+        ItemStack hand = materialItem();
+        String material = BrushMaterials.fromItem(hand);
+        return switch (tool) {
+            case INK, ERASER -> {
+                if (forcedColor == null && !hand.isEmpty() && material.startsWith("dye:")) {
+                    ink = BrushColors.byName(material.substring(4));
+                }
+                yield "ink:" + ink.getName();
+            }
+            case BLOCK -> material.startsWith("block:") ? material : BrushMaterials.DEFAULT;
+            case ITEM -> BrushMaterials.itemMaterial(hand);
+            case AUTO -> material;
+        };
     }
 
     /**
@@ -469,10 +558,11 @@ public final class BrushSession {
     private BrushGeometry.Cursor cursorNow() {
         Vec3 eye = player.eye();
         Vec3 max = BrushGeometry.cursor(eye, player.view(), depth);
+        if (state == PenState.DRAWING) max = max.add(joinOffset);
         try {
             BrushPlayerView.Surface hit = player.probe(eye, max);
             if (hit != null) {
-                Vec3 point = BrushGeometry.surfacePoint(hit.point(), hit.normal(), width);
+                Vec3 point = BrushGeometry.surfacePoint(hit.point(), hit.normal(), tool == Tool.INK ? width * 0.2f : width);
                 return new BrushGeometry.Cursor(point, hit.normal());
             }
         } catch (RuntimeException e) {
@@ -522,7 +612,7 @@ public final class BrushSession {
             player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.save_failed"));
             return false;
         }
-        if (!startPen()) {
+        if (!startPen(false)) {
             return false;
         }
         seedStroke(cursor);
@@ -561,6 +651,13 @@ public final class BrushSession {
 
         // 同一更新内只探测一次，预览/活动线头/采样共用同一贴面定位
         BrushGeometry.Cursor cursor = cursorNow();
+        boolean selecting = state == PenState.READY && (snap || tool == Tool.ERASER);
+        if (!selecting) lastIndex = null;
+        selection = selecting ? previewTarget() : null;
+        if (selection != null) {
+            cursor = new BrushGeometry.Cursor(selection.point(), selection.stroke().normal());
+            if (previewTicks++ % 6 == 0) player.preview(selection.stroke(), selection.point(), tool == Tool.ERASER);
+        } else previewTicks = 0;
         tipOnWall = cursor.wall();
         releaseTails();
 
@@ -580,7 +677,7 @@ public final class BrushSession {
             if (boundary || blocked) {
                 if (!splitStroke(cursor)) {
                     // 保存失败或预算不足：保持抬笔（提示已发出），笔尖仍跟随
-                    host.updateTip(player, cursor.point(), materialItem(), forcedColor, width, smooth);
+                    updateTip(cursor);
                     return TickOutcome.CONTINUE;
                 }
             } else if (seeded) {
@@ -599,7 +696,7 @@ public final class BrushSession {
                             // 保存失败已提示；不继续以新材质制造更多必然失败的笔画
                             return TickOutcome.CONTINUE;
                         }
-                        if (startPen()) {
+                        if (startPen(false)) {
                             // 换材边界点同时作为新笔起点，保证下一 tick 从 B 继续采样到 C
                             seedStroke(cursor);
                         }
@@ -608,7 +705,7 @@ public final class BrushSession {
             }
             if (state == PenState.DRAWING) {
                 // 绘制中笔尖仍在前端；与活动段使用同一 cursor 和同一插值
-                host.updateTip(player, cursor.point(), materialItem(), forcedColor, width, smooth);
+                updateTip(cursor);
             }
         } else {
             boolean holdLive = false;
@@ -627,7 +724,7 @@ public final class BrushSession {
             if (!holdLive) {
                 host.clearLiveSegment(player.uuid());
             }
-            host.updateTip(player, cursor.point(), materialItem(), forcedColor, width, smooth);
+            updateTip(cursor);
         }
         return TickOutcome.CONTINUE;
     }
@@ -637,6 +734,15 @@ public final class BrushSession {
      * 显示队列，客户端看到的线头进度与固定段接上时刻一致（默认 1 tick 与旧行为相同，
      * 下限 1 tick 保证采样批次至少跨一帧交接）。
      */
+    private void updateTip(BrushGeometry.Cursor cursor) {
+        DyeColor color = selection != null ? DyeColor.LIME : forcedColor;
+        if (color == null && tool == Tool.INK) {
+            currentMaterial();
+            color = ink;
+        }
+        host.updateTip(player, cursor.point(), materialItem(), color, width, smooth);
+    }
+
     private void releaseSealedBatches() {
         if (sealedBatches.isEmpty()) {
             return;
@@ -804,6 +910,20 @@ public final class BrushSession {
         BrushGeometry.Cursor cursor;
         try {
             cursor = cursorNow();
+            if (snap && lastSample != null) {
+                BrushTarget target = BrushTarget.pick(repository, player, true);
+                Vec3 end = target == null ? null : target.point();
+                if (currentPoints.size() > 2 && currentPoints.stream().anyMatch(point ->
+                        point.distanceToSqr(currentPoints.get(0)) > 0.4 * 0.4)) {
+                    Vec3 start = currentPoints.get(0);
+                    if (lastSample.distanceToSqr(start) > 1e-8
+                            && (end == null || start.distanceToSqr(cursor.point()) < end.distanceToSqr(cursor.point()))
+                            && !connectorBlocked(player.eye(), start)) end = start;
+                }
+                if (end != null && end.distanceToSqr(cursor.point()) <= 0.15 * 0.15) {
+                    cursor = new BrushGeometry.Cursor(end, cursor.normal());
+                }
+            }
         } catch (RuntimeException e) {
             return FinalAppend.TRUNCATED;
         }
@@ -931,7 +1051,7 @@ public final class BrushSession {
                     : Math.min(handoffRefs.get(0).segIdx(), handoffLastSegment);
             handoffWaitTicks = BrushLimits.HANDOFF_MAX_WAIT_TICKS;
             if (!silent) {
-                player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.saved",
+                player.actionBar(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.saved",
                         stroke.segmentCount()));
                 if (truncated) {
                     player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.truncated"));

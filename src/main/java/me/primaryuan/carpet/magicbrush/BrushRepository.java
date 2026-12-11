@@ -39,6 +39,39 @@ public class BrushRepository {
     private static final Logger LOGGER = LogManager.getLogger("MagicBrush");
 
     private final BrushStore store;
+    private BrushNeighborhood neighborhood;
+    private final Map<String, BrushStroke> erased = new HashMap<>();
+
+    BrushNeighborhood neighborhood() {
+        if (neighborhood == null) neighborhood = new BrushNeighborhood(strokes);
+        return neighborhood;
+    }
+
+    public CommitResult erase(UUID actor, String dimension, UUID id, boolean admin) {
+        var entries = strokes.get(dimension);
+        BrushStroke target = entries == null ? null : entries.get(id);
+        if (target == null || (!admin && !actor.equals(target.owner()))) {
+            return CommitResult.failure(Failure.NO_HISTORY, "not available");
+        }
+        var save = store.writeCandidate(fullSnapshotWithout(id));
+        if (save.status() != BrushStore.SaveStatus.SUCCESS) return fromSaveFailure(save);
+        entries.remove(id);
+        neighborhood = null;
+        erased.put(key(actor, dimension), target);
+        return CommitResult.success("erased", List.of(target));
+    }
+
+    public CommitResult restoreErased(UUID actor, String dimension, boolean admin, UUID expected) {
+        String key = key(actor, dimension);
+        BrushStroke stroke = erased.get(key);
+        if (stroke == null || (expected != null && !expected.equals(stroke.id())) || (!admin && !actor.equals(stroke.owner()))) {
+            return CommitResult.failure(Failure.NO_HISTORY, "not available");
+        }
+        var result = insert(stroke, false);
+        if (result.ok()) erased.remove(key);
+        return result;
+    }
+
     /** 维度 ID →（插入序）笔画表 */
     private final Map<String, LinkedHashMap<UUID, BrushStroke>> strokes = new LinkedHashMap<>();
     /** 键 dim|owner → 最近撤销的笔画（redo 候选，按撤销序） */
@@ -50,6 +83,7 @@ public class BrushRepository {
 
     /** 从存档加载；BROKEN/READ_ONLY 时仓库进入只读 */
     public void load() {
+        neighborhood = null;
         BrushStore.LoadResult result = store.load();
         if (result.status() == BrushStore.LoadStatus.OK) {
             for (BrushStroke stroke : result.strokes()) {
@@ -110,6 +144,10 @@ public class BrushRepository {
 
     /** 提交新笔（追加快照已在显示缓存中，键为 strokeId:segIdx） */
     public CommitResult commit(BrushStroke stroke) {
+        return insert(stroke, true);
+    }
+
+    private CommitResult insert(BrushStroke stroke, boolean clearRedo) {
         if (stroke == null) {
             return CommitResult.failure(Failure.INVALID_DATA, "null stroke");
         }
@@ -127,7 +165,8 @@ public class BrushRepository {
         }
         strokes.computeIfAbsent(stroke.dimension(), k -> new LinkedHashMap<>())
                 .put(stroke.id(), stroke);
-        redoStacks.remove(key(stroke.owner(), stroke.dimension()));
+        neighborhood = null;
+        if (clearRedo) redoStacks.remove(key(stroke.owner(), stroke.dimension()));
         return CommitResult.success(save.detail(), List.of(stroke));
     }
 
@@ -151,6 +190,7 @@ public class BrushRepository {
         if (save.status() != BrushStore.SaveStatus.SUCCESS) {
             return fromSaveFailure(save);
         }
+        neighborhood = null;
         map.remove(last.id());
         List<BrushStroke> redo = redoStacks.computeIfAbsent(key(owner, dimension), k -> new ArrayList<>());
         redo.add(last);
@@ -176,6 +216,7 @@ public class BrushRepository {
             return fromSaveFailure(save);
         }
         strokes.computeIfAbsent(dimension, k -> new LinkedHashMap<>()).put(stroke.id(), stroke);
+        neighborhood = null;
         redo.remove(redo.size() - 1);
         return CommitResult.success("redone " + stroke.id(), List.of(stroke));
     }
@@ -196,6 +237,7 @@ public class BrushRepository {
             }
         }
         if (removed.isEmpty()) {
+            erased.values().removeIf(s -> s.owner().equals(owner) && s.dimension().equals(dimension));
             boolean redoCleared = redoStacks.remove(key(owner, dimension)) != null;
             return CommitResult.success(redoCleared ? "cleared redo only" : "nothing to clear", List.of());
         }
@@ -216,6 +258,8 @@ public class BrushRepository {
             map.remove(stroke.id());
         }
         redoStacks.remove(key(owner, dimension));
+        neighborhood = null;
+        erased.values().removeIf(s -> s.owner().equals(owner) && s.dimension().equals(dimension));
         return CommitResult.success("cleared " + removed.size(), removed);
     }
 
@@ -230,6 +274,7 @@ public class BrushRepository {
             removed.addAll(map.values());
         }
         if (removed.isEmpty()) {
+            erased.values().removeIf(s -> s.dimension().equals(dimension));
             int[] cleared = {0};
             redoStacks.keySet().removeIf(undoKey -> {
                 if (undoKey.startsWith(dimension + "|")) {
@@ -253,6 +298,8 @@ public class BrushRepository {
         }
         strokes.remove(dimension);
         redoStacks.keySet().removeIf(undoKey -> undoKey.startsWith(dimension + "|"));
+        neighborhood = null;
+        erased.values().removeIf(s -> s.dimension().equals(dimension));
         return CommitResult.success("cleared " + removed.size(), removed);
     }
 
@@ -266,6 +313,7 @@ public class BrushRepository {
             removed.addAll(m.values());
         }
         if (removed.isEmpty()) {
+            erased.clear();
             boolean redoCleared = !redoStacks.isEmpty();
             redoStacks.clear();
             return CommitResult.success(redoCleared ? "cleared redo only" : "nothing to clear", List.of());
@@ -276,6 +324,8 @@ public class BrushRepository {
         }
         strokes.clear();
         redoStacks.clear();
+        neighborhood = null;
+        erased.clear();
         return CommitResult.success("cleared " + removed.size(), removed);
     }
 
@@ -349,6 +399,8 @@ public class BrushRepository {
 
     /** 清空内存（停服/切存档），不动磁盘 */
     public void release() {
+        neighborhood = null;
+        erased.clear();
         strokes.clear();
         redoStacks.clear();
     }

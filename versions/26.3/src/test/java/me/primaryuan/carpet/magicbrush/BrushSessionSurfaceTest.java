@@ -89,6 +89,7 @@ class BrushSessionSurfaceTest {
             return from.add(dir.scale(t));
         }
 
+        @Override public void actionBar(Component msg) {}
         @Override public void message(Component msg) { messages.add(msg); }
     }
 
@@ -170,7 +171,9 @@ class BrushSessionSurfaceTest {
     }
 
     private BrushSession session() {
-        return new BrushSession(player, player.dim, repo, host);
+        var session = new BrushSession(player, player.dim, repo, host);
+        session.setTool(BrushSession.Tool.AUTO);
+        return session;
     }
 
     /** 贴面中心线的 z 坐标：墙面减去半截面加安全间隙 */

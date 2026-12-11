@@ -81,8 +81,43 @@ public record ServerBrushPlayer(ServerPlayer player) implements BrushPlayerView 
     }
 
     @Override
+    public void actionBar(Component msg) {
+        //#if MC >= 260102
+        player.sendSystemMessage(msg, true);
+        //#else
+        //$$ player.displayClientMessage(msg, true);
+        //#endif
+    }
+
+    @Override
     public void message(Component msg) {
         player.sendSystemMessage(msg);
+    }
+
+    @Override
+    public void preview(BrushStroke stroke, Vec3 point, boolean erasing) {
+        particle(point);
+        if (!erasing) return;
+        int segments = stroke.segmentCount();
+        for (int i = 0; i <= Math.min(segments, 12); i++) {
+            particle(stroke.points().get(i * segments / Math.min(segments, 12)));
+        }
+        var owner = ((net.minecraft.server.level.ServerLevel)player.level()).getServer()
+                .getPlayerList().getPlayer(stroke.owner());
+        var msg = me.primaryuan.carpet.i18n.ServerI18n.tr(
+                "carpetprimaryuan.magicbrush.erase.target",
+                owner == null ? stroke.owner().toString() : owner.getName().getString());
+        //#if MC >= 260102
+        //$$ player.sendSystemMessage(msg, true);
+        //#else
+        player.displayClientMessage(msg, true);
+        //#endif
+    }
+
+    private void particle(Vec3 point) {
+        me.primaryuan.carpet.handler.fakegames.FakeGameBoundary.sendTo(player,
+                net.minecraft.core.particles.ParticleTypes.END_ROD,
+                point.x, point.y, point.z, 1, 0, 0, 0, 0);
     }
 
     public ServerPlayer raw() {

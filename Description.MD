@@ -132,7 +132,7 @@ Use `/text @a|player <message>` to play MiSide-style subtitles on vanilla client
 
 ### Magic Brush (`magicBrush`)
 
-Use `/magicbrush on` to paint 3D strokes on walls or in mid-air. The offhand takes priority for material. Admins can clear drawings by player, dimension, or server. Vanilla clients are supported.
+Use `/magicbrush on` to paint 3D strokes on walls or in mid-air. Ink is the default. Dyes change its color, which is retained when switching to a tool. Ink lies flat on walls and has thickness in the air. Aim at a visible endpoint to join it from another angle. The eraser removes one stroke at a time; level-4 administrators can erase other players’ strokes. Admins can clear drawings by player, dimension, or server. Vanilla clients are supported.
 
 ### Timer (`countdown`)
 

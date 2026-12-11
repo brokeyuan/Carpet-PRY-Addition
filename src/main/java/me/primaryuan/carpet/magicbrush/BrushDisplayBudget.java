@@ -15,7 +15,11 @@ import java.util.function.Consumer;
  */
 public final class BrushDisplayBudget {
 
-    public record Candidate(String key, double distanceSqr) {}
+    public record Candidate(String key, double distanceSqr, boolean active) {
+        public Candidate(String key, double distanceSqr) {
+            this(key, distanceSqr, false);
+        }
+    }
 
     private BrushDisplayBudget() {}
 
@@ -76,7 +80,7 @@ public final class BrushDisplayBudget {
                 inside.add(candidate);
             }
         }
-        inside.sort(Comparator.comparingDouble(Candidate::distanceSqr));
+        inside.sort(Comparator.comparing(Candidate::active).reversed().thenComparingDouble(Candidate::distanceSqr));
         if (inside.size() <= slots) {
             return List.copyOf(inside);
         }
@@ -108,7 +112,7 @@ public final class BrushDisplayBudget {
                 inside.add(candidate);
             }
         }
-        inside.sort(Comparator.comparingDouble(Candidate::distanceSqr));
+        inside.sort(Comparator.comparing(Candidate::active).reversed().thenComparingDouble(Candidate::distanceSqr));
         if (inside.size() <= allowance) {
             return List.copyOf(inside);
         }

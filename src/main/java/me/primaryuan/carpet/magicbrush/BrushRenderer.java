@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.UUID;
 
@@ -56,6 +57,11 @@ public final class BrushRenderer {
     /** 交接尾段：旧笔最后可见段，保留到其固定段实际创建或有界超时 */
     private record TailDisplay(BrushDisplayHandle display, UUID owner, String dimension,
                                int remaining) {}
+
+    private BrushNeighborhood indexedNeighborhood;
+    private Set<BrushNeighborhood.Cell> observedCells = Set.of();
+    private List<BrushStroke> candidates = List.of();
+    private final Map<BrushStroke, List<BrushSegmentRef>> scannedSpans = new HashMap<>();
 
     private static final int SCAN_BATCH = 512;
     private static final int PENDING_LIMIT = BrushLimits.MAX_TOTAL_SEGMENTS + BrushLimits.MAX_DISPLAYS;
@@ -420,10 +426,22 @@ public final class BrushRenderer {
         if (observers.isEmpty() || committedEntities() >= MAX_COMMITTED) {
             return;
         }
-        List<BrushStroke> all = new ArrayList<>();
-        for (BrushStroke stroke : repository.all()) {
-            all.add(stroke);
+        var index = repository.neighborhood();
+        Set<BrushNeighborhood.Cell> cells = new java.util.LinkedHashSet<>();
+        for (BrushObserver observer : observers) {
+            cells.add(BrushNeighborhood.Cell.at(observer.dimension(), observer.position()));
         }
+        if (indexedNeighborhood != index) {
+            scannedSpans.clear();
+        }
+        if (indexedNeighborhood != index || !cells.equals(observedCells)) {
+            var nearby = new java.util.LinkedHashSet<BrushStroke>();
+            for (var cell : cells) nearby.addAll(index.around(cell));
+            candidates = List.copyOf(nearby);
+            indexedNeighborhood = index;
+            observedCells = cells;
+        }
+        List<BrushStroke> all = candidates;
         if (all.isEmpty()) {
             scanCursor = 0;
             return;
@@ -440,7 +458,7 @@ public final class BrushRenderer {
             if (distance > BrushLimits.DISPLAY_ENTER_DISTANCE * BrushLimits.DISPLAY_ENTER_DISTANCE) {
                 continue;
             }
-            for (BrushSegmentRef run : mergedRefs(stroke)) {
+            for (BrushSegmentRef run : scannedSpans.computeIfAbsent(stroke, BrushRenderer::mergedRefs)) {
                 if (!rangeMissing(run)) {
                     continue;
                 }
@@ -509,7 +527,7 @@ public final class BrushRenderer {
         for (Map.Entry<String, Pending> entry : pending.entrySet()) {
             Pending value = entry.getValue();
             candidates.add(new BrushDisplayBudget.Candidate(entry.getKey(),
-                    nearestDistanceSqr(value.ref(), observers, byStroke)));
+                    nearestDistanceSqr(value.ref(), observers, byStroke), value.ref().preview()));
         }
         java.util.Set<String> createdKeys = new java.util.HashSet<>();
         for (BrushDisplayBudget.Candidate candidate : BrushDisplayBudget.chooseCreates(
@@ -724,9 +742,7 @@ public final class BrushRenderer {
         if (state == null) {
             state = BrushColors.concreteFor(DyeColor.WHITE);
         }
-        var transform = normal != null
-                ? wallRodTransform(a, b, normal, width)
-                : segmentTransform(a, b, width);
+        var transform = strokeTransform(a, b, material, width, normal);
         if (transform == null) {
             return null;
         }
@@ -743,6 +759,12 @@ public final class BrushRenderer {
     private static Transformation strokeTransform(Vec3 a, Vec3 b, String material, float width, Vec3 normal) {
         if (BrushMaterials.itemFor(material) != null) {
             return itemStreakTransform(a, b, width);
+        }
+        if (normal != null && material.startsWith("ink:") && a.distanceToSqr(b) > 0) {
+            var rod = wallRodTransform(a, b, normal, width);
+            var matrix = new org.joml.Matrix4f(rod.getMatrix())
+                    .translate(0.4f, 0, 0).scale(0.2f, 1, 1);
+            return new Transformation(matrix);
         }
         return normal != null
                 ? wallRodTransform(a, b, normal, width)

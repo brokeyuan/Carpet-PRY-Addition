@@ -172,6 +172,28 @@ public class MagicBrushManager {
             sendAdjustHint(player, session, state);
             return true;
         }
+        if (session.tool() == BrushSession.Tool.ERASER) {
+            BrushTarget target = session.eraseTarget();
+            if (target == null) {
+                player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.erase.aim"));
+                return true;
+            }
+            boolean admin = me.primaryuan.carpet.command.CommandSupport.isAdmin(player.createCommandSourceStack());
+            var result = MagicBrushServices.repository().erase(player.getUUID(), session.dimension(),
+                    target.stroke().id(), admin);
+            if (result.ok()) {
+                MagicBrushServices.renderer().removeStrokeDisplays(target.stroke().id());
+                onStrokesRemoved(result.affected());
+                player.sendSystemMessage(me.primaryuan.carpet.handler.fakegames.FakeGameUi.button(
+                        ServerI18n.tr("carpetprimaryuan.command.pry.panel.restore_erase").getString(),
+                        "/magicbrush restore " + target.stroke().id(), null, net.minecraft.ChatFormatting.AQUA));
+            } else {
+                String key = result.failed(BrushRepository.Failure.NO_HISTORY)
+                        ? "carpetprimaryuan.magicbrush.erase.denied" : "carpetprimaryuan.magicbrush.stroke.save_failed";
+                player.sendSystemMessage(ServerI18n.tr(key));
+            }
+            return true;
+        }
         session.togglePen();
         return true;
     }

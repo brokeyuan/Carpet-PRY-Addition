@@ -75,6 +75,7 @@ class BrushRevealTimingTest {
             }
             return new Surface(from.add(dir.scale(t)), new Vec3(0, 0, -1));
         }
+        @Override public void actionBar(Component msg) {}
         @Override public void message(Component msg) { messages.add(msg); }
     }
 
