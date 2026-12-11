@@ -98,6 +98,39 @@ class GameSessionEliminationTest {
     }
 
     @Test
+    void damagedResultIsBackedUpBeforeTheNextSettlement(@TempDir Path directory) throws Exception {
+        ResultsServer server = unsafe(ResultsServer.class);
+        server.world = directory;
+        Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 2);
+        GameSession session = fixture.session(new RecordingLogic());
+        fixture.joinAll(session);
+        session.phase = SessionPhase.COUNTDOWN;
+        session.phaseTicks = GameSession.COUNTDOWN_TICKS;
+        session.tick(null);
+        UUID winner = fixture.players.get(0).id;
+        String original = """
+                {"version":1,"data":{"games":{"history":{"entries":{"%s":{"wins":7},"bad-id":{"wins":2}}}}}}
+                """.formatted(winner);
+        Path data = Files.createDirectories(directory.resolve("carpet-pry-addition"));
+        Path file = data.resolve("fake-game-results.json");
+        Files.writeString(file, original);
+        FakeGameResults.onServerLoaded(server);
+        try {
+            assertEquals(7, FakeGameResults.personal(winner, "history").wins());
+            session.finish(winner);
+            try (var backups = Files.newDirectoryStream(data, "*.bak")) {
+                assertEquals(original, Files.readString(backups.iterator().next()));
+            }
+            FakeGameResults.onServerClosed();
+            FakeGameResults.onServerLoaded(server);
+            assertEquals(7, FakeGameResults.personal(winner, "history").wins());
+            assertEquals(1, FakeGameResults.personal(winner, session.resultKey()).wins());
+        } finally {
+            FakeGameResults.onServerClosed();
+        }
+    }
+
+    @Test
     void allViolatorsProduceDrawNotATraversalOrderWinner() throws Exception {
         Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 3);
         RecordingLogic logic = new RecordingLogic();
@@ -486,7 +519,13 @@ class GameSessionEliminationTest {
     }
 
     private static final class AirLevel extends ServerLevel {
-        private AirLevel() { super(null, null, null, null, null, null, false, 0L, null, false); }
+        private AirLevel() {
+            //#if MC >= 260400
+            //$$ super(null, null, null, null, null, null, null, false);
+            //#else
+            super(null, null, null, null, null, null, false, 0L, null, false);
+            //#endif
+        }
         @Override public void broadcastEntityEvent(net.minecraft.world.entity.Entity entity, byte event) { }
     }
 

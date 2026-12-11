@@ -23,7 +23,6 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
@@ -42,7 +41,7 @@ import java.util.Map;
 public final class FgCommand {
 
     private static final SuggestionProvider<CommandSourceStack> GAME_SUGGESTIONS =
-            (context, builder) -> SharedSuggestionProvider.suggest(
+            (context, builder) -> CommandSupport.suggest(
                     Arrays.stream(GameType.values()).map(t -> t.id)::iterator, builder);
     private static final SuggestionProvider<CommandSourceStack> SESSION_SUGGESTIONS =
             (context, builder) -> {
@@ -161,20 +160,20 @@ public final class FgCommand {
 
     private static LiteralArgumentBuilder<CommandSourceStack> build(String literal) {
         return Commands.literal(literal)
-                .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakeGames))
+                .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakeGames)))
                 .executes(FgCommand::executePanel)
                 .then(Commands.literal("list").executes(FgCommand::executeList))
                 .then(Commands.literal("info")
-                        .then(Commands.argument("game", StringArgumentType.word())
-                                .suggests(GAME_SUGGESTIONS)
+                        .then(CommandSupport.argument("game", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(GAME_SUGGESTIONS))
                                 .executes(FgCommand::executeInfo)))
                 .then(Commands.literal("create")
-                        .then(Commands.argument("game", StringArgumentType.word())
-                                .suggests(GAME_SUGGESTIONS)
+                        .then(CommandSupport.argument("game", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(GAME_SUGGESTIONS))
                                 .executes(ctx -> executeCreate(ctx, null))
-                                .then(Commands.argument("preset", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                                FakeGameSettings.presetNames(), builder))
+                                .then(CommandSupport.argument("preset", StringArgumentType.word())
+                                        .suggests(CommandSupport.suggestion((ctx, builder) -> CommandSupport.suggest(
+                                                FakeGameSettings.presetNames(), builder)))
                                         .executes(ctx -> executeCreate(ctx,
                                                 StringArgumentType.getString(ctx, "preset"))))))
                 .then(withSession(Commands.literal("join"), FgCommand::executeJoin))
@@ -185,102 +184,102 @@ public final class FgCommand {
                 .then(withSession(Commands.literal("status"), FgCommand::executeStatus))
                 .then(withSession(Commands.literal("again"), FgCommand::executeAgain))
                 .then(Commands.literal("results")
-                        .then(Commands.argument("session", StringArgumentType.word())
-                                .suggests(RESULT_SESSION_SUGGESTIONS)
+                        .then(CommandSupport.argument("session", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(RESULT_SESSION_SUGGESTIONS))
                                 .executes(FgCommand::executeResults)))
                 .then(Commands.literal("invite")
                         .executes(FgCommand::executeInvite)
-                        .then(Commands.argument("session", StringArgumentType.word())
-                                .suggests(SESSION_SUGGESTIONS)
+                        .then(CommandSupport.argument("session", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(SESSION_SUGGESTIONS))
                                 .executes(FgCommand::executeInvite)))
                 .then(Commands.literal("set")
-                        .then(Commands.argument("session", StringArgumentType.word())
-                                .suggests(SESSION_SUGGESTIONS)
-                                .then(Commands.argument("key", StringArgumentType.word())
-                                        .suggests(SETTING_SUGGESTIONS)
-                                        .then(Commands.argument("value", StringArgumentType.word())
-                                                .suggests(SESSION_VALUE_SUGGESTIONS)
+                        .then(CommandSupport.argument("session", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(SESSION_SUGGESTIONS))
+                                .then(CommandSupport.argument("key", StringArgumentType.word())
+                                        .suggests(CommandSupport.suggestion(SETTING_SUGGESTIONS))
+                                        .then(CommandSupport.argument("value", StringArgumentType.word())
+                                                .suggests(CommandSupport.suggestion(SESSION_VALUE_SUGGESTIONS))
                                                 .executes(FgCommand::executeSet)))))
                 .then(Commands.literal("savedefault")
-                        .then(Commands.argument("session", StringArgumentType.word())
-                                .suggests(SESSION_SUGGESTIONS)
+                        .then(CommandSupport.argument("session", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(SESSION_SUGGESTIONS))
                                 .executes(FgCommand::executeSaveDefault)))
                 .then(Commands.literal("prefs")
-                        .then(Commands.argument("game", StringArgumentType.word())
-                                .suggests(GAME_SUGGESTIONS)
-                                .then(Commands.argument("key", StringArgumentType.word())
-                                        .suggests(PREFS_KEY_SUGGESTIONS)
-                                        .then(Commands.argument("value", StringArgumentType.word())
-                                                .suggests(PREFS_VALUE_SUGGESTIONS)
+                        .then(CommandSupport.argument("game", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(GAME_SUGGESTIONS))
+                                .then(CommandSupport.argument("key", StringArgumentType.word())
+                                        .suggests(CommandSupport.suggestion(PREFS_KEY_SUGGESTIONS))
+                                        .then(CommandSupport.argument("value", StringArgumentType.word())
+                                                .suggests(CommandSupport.suggestion(PREFS_VALUE_SUGGESTIONS))
                                                 .executes(FgCommand::executePrefs)))))
                 .then(Commands.literal("word")
-                        .then(Commands.argument("session", StringArgumentType.word())
-                                .suggests(SESSION_SUGGESTIONS)
+                        .then(CommandSupport.argument("session", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(SESSION_SUGGESTIONS))
                                 .executes(FgCommand::executeWord)))
                 .then(Commands.literal("guess")
-                        .then(Commands.argument("word", StringArgumentType.greedyString())
+                        .then(CommandSupport.argument("word", StringArgumentType.greedyString())
                                 .executes(FgCommand::executeGuess)))
                 .then(Commands.literal("goal").executes(FgCommand::executeGoal))
                 .then(Commands.literal("top")
                         .executes(FgCommand::executeTopAll)
-                        .then(Commands.argument("game", StringArgumentType.word())
-                                .suggests(GAME_SUGGESTIONS)
+                        .then(CommandSupport.argument("game", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(GAME_SUGGESTIONS))
                                 .executes(FgCommand::executeTop)))
                 .then(Commands.literal("me")
                         .executes(FgCommand::executeMeAll)
-                        .then(Commands.argument("game", StringArgumentType.word())
-                                .suggests(GAME_SUGGESTIONS)
+                        .then(CommandSupport.argument("game", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(GAME_SUGGESTIONS))
                                 .executes(FgCommand::executeMe)))
                 .then(Commands.literal("admin")
-                        .requires(FgCommand::hasLevel2)
+                        .requires(CommandSupport.requirement(FgCommand::hasLevel2))
                         .executes(FgCommand::executeAdmin)
                         .then(Commands.literal("tempRules")
                                 .then(Commands.literal("on").executes(ctx -> setTempRules(ctx, true)))
                                 .then(Commands.literal("off").executes(ctx -> setTempRules(ctx, false))))
                         .then(Commands.literal("radius")
-                                .then(Commands.argument("value", IntegerArgumentType.integer(8, 128))
-                                        .suggests(ADMIN_RADIUS_SUGGESTIONS)
+                                .then(CommandSupport.argument("value", IntegerArgumentType.integer(8, 128))
+                                        .suggests(CommandSupport.suggestion(ADMIN_RADIUS_SUGGESTIONS))
                                         .executes(FgCommand::executeAdminRadius)))
                         .then(Commands.literal("boundary")
-                                .then(Commands.argument("ticks", IntegerArgumentType.integer(4, 40))
-                                        .suggests(ADMIN_BOUNDARY_SUGGESTIONS)
+                                .then(CommandSupport.argument("ticks", IntegerArgumentType.integer(4, 40))
+                                        .suggests(CommandSupport.suggestion(ADMIN_BOUNDARY_SUGGESTIONS))
                                         .executes(FgCommand::executeAdminBoundary)))
                         .then(Commands.literal("access")
-                                .then(Commands.argument("action", StringArgumentType.word())
-                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
-                                                List.of("create", "adjust", "start"), b))
-                                        .then(Commands.argument("value", StringArgumentType.word())
-                                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
-                                                        List.of("all", "members", "host", "admin"), b))
+                                .then(CommandSupport.argument("action", StringArgumentType.word())
+                                        .suggests(CommandSupport.suggestion((ctx, b) -> CommandSupport.suggest(
+                                                List.of("create", "adjust", "start"), b)))
+                                        .then(CommandSupport.argument("value", StringArgumentType.word())
+                                                .suggests(CommandSupport.suggestion((ctx, b) -> CommandSupport.suggest(
+                                                        List.of("all", "members", "host", "admin"), b)))
                                                 .executes(FgCommand::executeAdminAccess))))
                         .then(Commands.literal("takeover")
-                                .then(Commands.argument("action", StringArgumentType.word())
-                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
-                                                List.of("create", "adjust", "start"), b))
-                                        .then(Commands.argument("value", StringArgumentType.word())
-                                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
-                                                        List.of("on", "off"), b))
+                                .then(CommandSupport.argument("action", StringArgumentType.word())
+                                        .suggests(CommandSupport.suggestion((ctx, b) -> CommandSupport.suggest(
+                                                List.of("create", "adjust", "start"), b)))
+                                        .then(CommandSupport.argument("value", StringArgumentType.word())
+                                                .suggests(CommandSupport.suggestion((ctx, b) -> CommandSupport.suggest(
+                                                        List.of("on", "off"), b)))
                                                 .executes(FgCommand::executeAdminTakeover))))
                         .then(adminPresetNode()));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> adminPresetNode() {
         return Commands.literal("preset")
-                .then(Commands.argument("name", StringArgumentType.word())
-                        .then(Commands.argument("radius", IntegerArgumentType.integer(8, 128))
-                                .suggests(ADMIN_RADIUS_SUGGESTIONS)
-                                .then(Commands.argument("minY", IntegerArgumentType.integer(-64, 0))
-                                        .suggests(PRESET_MIN_Y_SUGGESTIONS)
-                                        .then(Commands.argument("maxY", IntegerArgumentType.integer(1, 128))
-                                                .suggests(PRESET_MAX_Y_SUGGESTIONS)
+                .then(CommandSupport.argument("name", StringArgumentType.word())
+                        .then(CommandSupport.argument("radius", IntegerArgumentType.integer(8, 128))
+                                .suggests(CommandSupport.suggestion(ADMIN_RADIUS_SUGGESTIONS))
+                                .then(CommandSupport.argument("minY", IntegerArgumentType.integer(-64, 0))
+                                        .suggests(CommandSupport.suggestion(PRESET_MIN_Y_SUGGESTIONS))
+                                        .then(CommandSupport.argument("maxY", IntegerArgumentType.integer(1, 128))
+                                                .suggests(CommandSupport.suggestion(PRESET_MAX_Y_SUGGESTIONS))
                                                 .executes(FgCommand::executeAdminPreset)
                                                 .then(Commands.literal("rect")
-                                                        .then(Commands.argument("width",
+                                                        .then(CommandSupport.argument("width",
                                                                         IntegerArgumentType.integer(2, 256))
-                                                                .suggests(PRESET_SIZE_SUGGESTIONS)
-                                                                .then(Commands.argument("length",
+                                                                .suggests(CommandSupport.suggestion(PRESET_SIZE_SUGGESTIONS))
+                                                                .then(CommandSupport.argument("length",
                                                                                 IntegerArgumentType.integer(2, 256))
-                                                                        .suggests(PRESET_SIZE_SUGGESTIONS)
+                                                                        .suggests(CommandSupport.suggestion(PRESET_SIZE_SUGGESTIONS))
                                                                         .executes(FgCommand::executeAdminPresetRect))))))));
     }
 
@@ -288,8 +287,8 @@ public final class FgCommand {
             LiteralArgumentBuilder<CommandSourceStack> builder,
             com.mojang.brigadier.Command<CommandSourceStack> command) {
         return builder.executes(command)
-                .then(Commands.argument("session", StringArgumentType.word())
-                        .suggests(SESSION_SUGGESTIONS)
+                .then(CommandSupport.argument("session", StringArgumentType.word())
+                        .suggests(CommandSupport.suggestion(SESSION_SUGGESTIONS))
                         .executes(command));
     }
 
@@ -1329,7 +1328,9 @@ public final class FgCommand {
 
     /** 管理员判定（跨版本分界：1.21.11 起 CommandSourceStack 不再暴露 hasPermission） */
     private static boolean hasLevel2(CommandSourceStack source) {
-        //#if MC < 12111
+        //#if MC >= 260400
+        //$$ return net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS.check(source.permissions());
+        //#elseif MC < 12111
         //$$ return source.hasPermission(2);
         //#else
         return Commands.LEVEL_GAMEMASTERS.check(source.permissions());

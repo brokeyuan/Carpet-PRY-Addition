@@ -169,6 +169,12 @@ public abstract class PryJsonStore {
         return loadFailed;
     }
 
+    /** 部分数据可读时保留健康记录，首次覆盖前仍须备份完整原档。 */
+    protected final void requireBackupBeforeSave(String location) {
+        loadFailed = true;
+        LOGGER.warn("[{}] Invalid data at {}; original file will be backed up before saving", tag, location);
+    }
+
     protected final MinecraftServer server() {
         return server;
     }

@@ -83,7 +83,7 @@ public final class TimerCommand {
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("timer")
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.countdown))
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.countdown)))
                     .executes(ctx -> showPanel(ctx.getSource()))
                     .then(Commands.literal("down")
                             .then(timeNode(TimerCommand::executeDown)
@@ -98,18 +98,18 @@ public final class TimerCommand {
                     .then(Commands.literal("time").then(timeNode(TimerCommand::executeSetTime)))
                     .then(Commands.literal("add").then(timeNode(TimerCommand::executeAdd)))
                     .then(Commands.literal("remove").then(timeNode(TimerCommand::executeRemove)))
-                    .then(Commands.literal("style").then(Commands.argument("style", StringArgumentType.word())
-                            .suggests(TimerCommand::suggestStyle)
+                    .then(Commands.literal("style").then(CommandSupport.argument("style", StringArgumentType.word())
+                            .suggests(CommandSupport.suggestion(TimerCommand::suggestStyle))
                             .executes(TimerCommand::executeStyle)))
-                    .then(Commands.literal("display").then(Commands.argument("display", StringArgumentType.word())
-                            .suggests(TimerCommand::suggestLayout)
+                    .then(Commands.literal("display").then(CommandSupport.argument("display", StringArgumentType.word())
+                            .suggests(CommandSupport.suggestion(TimerCommand::suggestLayout))
                             .executes(TimerCommand::executeDisplay)))
-                    .then(Commands.literal("sound").then(Commands.argument("mode", StringArgumentType.word())
-                            .suggests(TimerCommand::suggestOnOff)
+                    .then(Commands.literal("sound").then(CommandSupport.argument("mode", StringArgumentType.word())
+                            .suggests(CommandSupport.suggestion(TimerCommand::suggestOnOff))
                             .executes(TimerCommand::executeSound)))
-                    .then(Commands.literal("label").then(Commands.argument("label", StringArgumentType.greedyString())
+                    .then(Commands.literal("label").then(CommandSupport.argument("label", StringArgumentType.greedyString())
                             .executes(TimerCommand::executeLabel)))
-                    .then(Commands.literal("players").then(Commands.argument("players", EntityArgument.players())
+                    .then(Commands.literal("players").then(CommandSupport.argument("players", EntityArgument.players())
                             .executes(TimerCommand::executePlayers)));
             var actions = new java.util.ArrayList<>(START);
             actions.addAll(CONTROL);
@@ -160,15 +160,15 @@ public final class TimerCommand {
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, ?> timeNode(Execute handler) {
-        return Commands.argument("time", StringArgumentType.word())
-                .suggests(TimerCommand::suggestTime)
+        return CommandSupport.argument("time", StringArgumentType.word())
+                .suggests(CommandSupport.suggestion(TimerCommand::suggestTime))
                 .executes(ctx -> handler.run(ctx));
     }
 
     /** 可选尾部：greedyString 接收剩余整段（含空格与选择器原文） */
     private static RequiredArgumentBuilder<CommandSourceStack, String> optionsNode(TimerMode mode) {
-        return Commands.argument("options", StringArgumentType.greedyString())
-                .suggests(TimerCommand::suggestTail)
+        return CommandSupport.argument("options", StringArgumentType.greedyString())
+                .suggests(CommandSupport.suggestion(TimerCommand::suggestTail))
                 .executes(ctx -> executeStart(ctx, mode, StringArgumentType.getString(ctx, "options")));
     }
 

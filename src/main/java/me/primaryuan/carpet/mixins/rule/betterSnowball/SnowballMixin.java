@@ -14,7 +14,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 // Snowball 类在 1.21.11 起移入 throwableitemprojectile 子包；
 // 按版本选取唯一存在的 target，避免多 targets 下必然出现的 "@Mixin target was not found" 警告
-//#if MC >= 12111
+//#if MC >= 260400
+//$$ @Mixin(targets = "net.minecraft.world.entity.projectile.throwableitemprojectile.ThrowableBallProjectile")
+//#elseif MC >= 12111
 @Mixin(targets = "net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball")
 //#else
 //$$ @Mixin(targets = "net.minecraft.world.entity.projectile.Snowball")
@@ -36,6 +38,12 @@ public abstract class SnowballMixin {
         }
 
         Entity self = (Entity) (Object) this;
+        //#if MC >= 260400
+        //$$ // 26.4 在父类处理雪球和鸡蛋的实体碰撞。
+        //$$ if (!(self instanceof net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball)) {
+        //$$     return;
+        //$$ }
+        //#endif
 
         // 客户端逻辑侧不做任何处理：单人游戏中客户端线程同样会执行本注入点，
         // 而 hurtServer 需要 ServerLevel，ClientLevel 强转会直接崩溃；

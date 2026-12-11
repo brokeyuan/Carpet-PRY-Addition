@@ -34,7 +34,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static net.minecraft.commands.Commands.argument;
+import static me.primaryuan.carpet.command.CommandSupport.argument;
 import static net.minecraft.commands.Commands.literal;
 
 /**
@@ -162,36 +162,36 @@ public final class PlayerScriptCommand
         {
             var setup = literal("setup")
                     .then(argument("录像ID", StringArgumentType.string())
-                            .suggests(PlayerReplayCommand::suggestRecordingIds)
+                            .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                             .executes(ctx -> setupPanel(ctx, PlayerReplayCommand.recordingId(ctx)))
                             .then(literal("participant")
                                     .then(argument("参与者UUID", StringArgumentType.string())
-                                            .suggests(PlayerScriptCommand::suggestParticipants)
+                                            .suggests(CommandSupport.suggestion(PlayerScriptCommand::suggestParticipants))
                                             .executes(ctx -> setupParticipant(ctx,
                                                     PlayerReplayCommand.recordingId(ctx),
                                                     StringArgumentType.getString(ctx, "参与者UUID")))))
                             .then(literal("bot")
                                     .then(argument("假人名", StringArgumentType.string())
-                                            .suggests(PlayerScriptCommand::suggestFakePlayers)
+                                            .suggests(CommandSupport.suggestion(PlayerScriptCommand::suggestFakePlayers))
                                             .executes(PlayerScriptCommand::setupBot)))
                             .then(literal("count")
                                     .then(argument("次数", IntegerArgumentType.integer(1))
-                                            .suggests((ctx, builder) -> {
+                                            .suggests(CommandSupport.suggestion((ctx, builder) -> {
                                                 CommandSupport.suggestMatching(builder,
                                                         List.of("1", "2", "3", "5", "10"));
                                                 return builder.buildFuture();
-                                            })
+                                            }))
                                             .executes(PlayerScriptCommand::setupCount)))
                             .then(literal("inf").executes(PlayerScriptCommand::setupInf))
                             .then(literal("mode")
                                     .then(literal("reset").executes(ctx -> setupMode(ctx, true)))
                                     .then(literal("continue").executes(ctx -> setupMode(ctx, false)))));
             dispatcher.register(literal("playerscript")
-                    .requires(PlayerScriptCommand::canUse)
+                    .requires(CommandSupport.requirement(PlayerScriptCommand::canUse))
                     .executes(PlayerScriptCommand::mainPanel)
                     .then(literal("panel").executes(PlayerScriptCommand::mainPanel))
                     .then(literal("record")
-                            .requires(PlayerReplayCommand::canUse)
+                            .requires(CommandSupport.requirement(PlayerReplayCommand::canUse))
                             .executes(ctx -> record(ctx, null))
                             .then(argument("名称", StringArgumentType.string())
                                     .executes(ctx -> record(ctx, StringArgumentType.getString(ctx, "名称"))))
@@ -199,7 +199,7 @@ public final class PlayerScriptCommand
                     .then(setup)
                     .then(literal("run")
                             .then(argument("录像ID", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                                     .executes(ctx -> runById(ctx, false))
                                     //#if MC >= 12103
                                     // 现代版本输入完整，无需 force
@@ -208,10 +208,10 @@ public final class PlayerScriptCommand
                                     //#endif
                             )
                             .then(argument("名称", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestRecordingNames)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingNames))
                                     .then(literal("as")
                                             .then(argument("假人", StringArgumentType.string())
-                                                    .suggests(PlayerScriptCommand::suggestFakePlayers)
+                                                    .suggests(CommandSupport.suggestion(PlayerScriptCommand::suggestFakePlayers))
                                                     .executes(ctx -> runExternal(ctx,
                                                             StringArgumentType.getString(ctx, "名称"),
                                                             StringArgumentType.getString(ctx, "假人"), false))
@@ -226,19 +226,19 @@ public final class PlayerScriptCommand
                                             ))))
                     .then(literal("pause")
                             .then(argument("假人", StringArgumentType.string())
-                                    .suggests(PlayerScriptCommand::suggestScriptBots)
+                                    .suggests(CommandSupport.suggestion(PlayerScriptCommand::suggestScriptBots))
                                     .executes(ctx -> pauseResume(ctx, true))))
                     .then(literal("resume")
                             .then(argument("假人", StringArgumentType.string())
-                                    .suggests(PlayerScriptCommand::suggestScriptBots)
+                                    .suggests(CommandSupport.suggestion(PlayerScriptCommand::suggestScriptBots))
                                     .executes(ctx -> pauseResume(ctx, false))))
                     .then(literal("stop")
                             .then(argument("假人", StringArgumentType.string())
-                                    .suggests(PlayerScriptCommand::suggestScriptBots)
+                                    .suggests(CommandSupport.suggestion(PlayerScriptCommand::suggestScriptBots))
                                     .executes(PlayerScriptCommand::stopScript)))
                     .then(literal("status")
                             .then(argument("假人", StringArgumentType.string())
-                                    .suggests(PlayerScriptCommand::suggestScriptBots)
+                                    .suggests(CommandSupport.suggestion(PlayerScriptCommand::suggestScriptBots))
                                     .executes(PlayerScriptCommand::status)))
                     .then(literal("scripts").executes(PlayerScriptCommand::scriptsPanel))
                     .then(literal("list").executes(ctx -> list(ctx, 1))

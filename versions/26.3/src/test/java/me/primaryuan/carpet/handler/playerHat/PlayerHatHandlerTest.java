@@ -171,7 +171,13 @@ class PlayerHatHandlerTest {
     /** 空 ServerLevel：方块射线 MISS、无实体，右键空气判定通过。Unsafe 构造绕过 ServerLevel 重构造。 */
     private static final class AirLevel extends net.minecraft.server.level.ServerLevel {
         @SuppressWarnings("unused")
-        private AirLevel() { super(null, null, null, null, null, null, false, 0L, null, false); }
+        private AirLevel() {
+            //#if MC >= 260400
+            //$$ super(null, null, null, null, null, null, null, false);
+            //#else
+            super(null, null, null, null, null, null, false, 0L, null, false);
+            //#endif
+        }
         @Override public net.minecraft.world.phys.BlockHitResult clip(net.minecraft.world.level.ClipContext context) {
             return net.minecraft.world.phys.BlockHitResult.miss(context.getFrom(), net.minecraft.core.Direction.UP, net.minecraft.core.BlockPos.containing(context.getFrom()));
         }

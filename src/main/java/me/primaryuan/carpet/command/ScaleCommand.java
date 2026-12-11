@@ -77,13 +77,13 @@ public final class ScaleCommand {
             SuggestionProvider<CommandSourceStack> infoSuggestions = ScaleCommand::suggestPlayersForInfo;
 
             dispatcher.register(Commands.literal("scale")
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.playerScale))
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.playerScale)))
 
                     // ===== set =====
                     .then(Commands.literal("set")
                             // /scale set <value>
-                            .then(Commands.argument("value", DoubleArgumentType.doubleArg())
-                                    .suggests((context, builder) -> {
+                            .then(CommandSupport.argument("value", DoubleArgumentType.doubleArg())
+                                    .suggests(CommandSupport.suggestion((context, builder) -> {
                                         List<String> values = new ArrayList<>();
                                         for (String candidate : List.of("0.1", "0.25", "0.5", "0.75", "1",
                                                 "1.25", "1.5", "2")) {
@@ -95,27 +95,27 @@ public final class ScaleCommand {
                                         }
                                         CommandSupport.suggestMatching(builder, values);
                                         return builder.buildFuture();
-                                    })
+                                    }))
                                     .executes(ScaleCommand::setSelfScale)
                                     // /scale set <value> <player>
-                                    .then(Commands.argument("player", StringArgumentType.word())
-                                            .suggests(modifySuggestions)
+                                    .then(CommandSupport.argument("player", StringArgumentType.word())
+                                            .suggests(CommandSupport.suggestion(modifySuggestions))
                                             .executes(ScaleCommand::setTargetScale))))
 
                     // ===== reset =====
                     .then(Commands.literal("reset")
                             .executes(ScaleCommand::resetSelfScale)
                             // /scale reset <player>
-                            .then(Commands.argument("player", StringArgumentType.word())
-                                    .suggests(modifySuggestions)
+                            .then(CommandSupport.argument("player", StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion(modifySuggestions))
                                     .executes(ScaleCommand::resetTargetScale)))
 
                     // ===== info =====
                     .then(Commands.literal("info")
                             .executes(ScaleCommand::infoSelfScale)
                             // /scale info <player>
-                            .then(Commands.argument("player", StringArgumentType.word())
-                                    .suggests(infoSuggestions)
+                            .then(CommandSupport.argument("player", StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion(infoSuggestions))
                                     .executes(ScaleCommand::infoTargetScale))));
         });
     }

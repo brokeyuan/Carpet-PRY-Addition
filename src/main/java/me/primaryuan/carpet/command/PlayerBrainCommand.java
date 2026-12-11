@@ -84,10 +84,10 @@ public final class PlayerBrainCommand {
     /** 构建 brain 命令节点（挂到 /player <name> 下） */
     public static LiteralArgumentBuilder<CommandSourceStack> buildBrainNode() {
         return Commands.literal("brain")
-                .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerBrain))
+                .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerBrain)))
                 .executes(PlayerBrainCommand::showStatus)
-                .then(Commands.argument("mode", StringArgumentType.greedyString())
-                        .suggests(PlayerBrainCommand::suggestModes)
+                .then(CommandSupport.argument("mode", StringArgumentType.greedyString())
+                        .suggests(CommandSupport.suggestion(PlayerBrainCommand::suggestModes))
                         .executes(PlayerBrainCommand::setMode));
     }
 

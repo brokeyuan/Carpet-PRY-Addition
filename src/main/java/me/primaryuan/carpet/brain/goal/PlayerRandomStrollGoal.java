@@ -4,7 +4,6 @@ import me.primaryuan.carpet.brain.PlayerGoal;
 import me.primaryuan.carpet.brain.PlayerPathNavigation;
 import me.primaryuan.carpet.brain.PryMob;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.Mth;
 
 import java.util.EnumSet;
 
@@ -81,7 +80,7 @@ public class PlayerRandomStrollGoal extends PlayerGoal {
             if (dx * dx + dz * dz < 9) {
                 continue; // 别在脚边转圈
             }
-            BlockPos candidate = around.offset(dx, Mth.clamp(this.mob.getRandom().nextInt(3) - 1, -1, 1), dz);
+            BlockPos candidate = around.offset(dx, Math.clamp(this.mob.getRandom().nextInt(3) - 1, -1, 1), dz);
             if (this.isWalkableStand(candidate)) {
                 return candidate;
             }

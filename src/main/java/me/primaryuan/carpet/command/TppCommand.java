@@ -49,10 +49,10 @@ public class TppCommand {
 
             // === /tpp <station> — 玩家传送命令（规则关闭时整棵命令不可见）===
             LiteralArgumentBuilder<CommandSourceStack> tppRoot = Commands.literal("tpp")
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerTpp));
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerTpp)));
             // /tpp <station> — 传送（支持中文显示名或英文内部名）
-            tppRoot.then(Commands.argument(STATION_ARG, StringArgumentType.greedyString())
-                    .suggests(TppCommand::suggestStations)
+            tppRoot.then(CommandSupport.argument(STATION_ARG, StringArgumentType.greedyString())
+                    .suggests(CommandSupport.suggestion(TppCommand::suggestStations))
                     .executes(TppCommand::teleportToStation));
             // /tpp（无参数）— 列出全部可用站点（显示名优先），替代 Brigadier 原生 usage 报错
             tppRoot.executes(TppCommand::listStations);
@@ -60,53 +60,53 @@ public class TppCommand {
 
             // === /tppset — 站点管理与规则配置命令（规则关闭时整棵命令不可见）===
             LiteralArgumentBuilder<CommandSourceStack> setRoot = Commands.literal("tppset")
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerTpp));
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerTpp)));
 
             // /tppset spawn <station> — 设置假人生成点（继承父级 fakePlayerTpp 可见性）
             setRoot.then(Commands.literal("spawn")
-                    .then(Commands.argument(STATION_ARG, StringArgumentType.greedyString())
-                            .suggests(TppCommand::suggestStations)
+                    .then(CommandSupport.argument(STATION_ARG, StringArgumentType.greedyString())
+                            .suggests(CommandSupport.suggestion(TppCommand::suggestStations))
                             .executes(TppCommand::setSpawnFakePlayer)));
 
             // /tppset set <name> [displayName] — 添加站点（管理员专属）
             setRoot.then(Commands.literal("set")
-                    .requires(CommandSupport::isAdmin)
-                    .then(Commands.argument(STATION_ARG, StringArgumentType.word())
-                            .then(Commands.argument(DISPLAY_NAME_ARG, StringArgumentType.greedyString())
+                    .requires(CommandSupport.requirement(CommandSupport::isAdmin))
+                    .then(CommandSupport.argument(STATION_ARG, StringArgumentType.word())
+                            .then(CommandSupport.argument(DISPLAY_NAME_ARG, StringArgumentType.greedyString())
                                     .executes(TppCommand::addStationWithDisplay))
                             .executes(TppCommand::addStation)));
 
             // /tppset rename <playerName> [set <alias>|remove]（管理员专属）
             setRoot.then(Commands.literal("rename")
-                    .requires(CommandSupport::isAdmin)
-                    .then(Commands.argument(PLAYER_ARG, StringArgumentType.word())
-                            .suggests(CommandSupport::suggestOnlinePlayers)
+                    .requires(CommandSupport.requirement(CommandSupport::isAdmin))
+                    .then(CommandSupport.argument(PLAYER_ARG, StringArgumentType.word())
+                            .suggests(CommandSupport.suggestion(CommandSupport::suggestOnlinePlayers))
                             .then(Commands.literal("remove")
                                     .executes(TppCommand::removePlayerAlias))
                             .then(Commands.literal("set")
-                                    .then(Commands.argument(ALIAS_ARG, StringArgumentType.greedyString())
+                                    .then(CommandSupport.argument(ALIAS_ARG, StringArgumentType.greedyString())
                                             .executes(TppCommand::renamePlayer)))));
 
             // /tppset remove <station>（管理员专属）
             setRoot.then(Commands.literal("remove")
-                    .requires(CommandSupport::isAdmin)
-                    .then(Commands.argument(STATION_ARG, StringArgumentType.greedyString())
-                            .suggests(TppCommand::suggestStations)
+                    .requires(CommandSupport.requirement(CommandSupport::isAdmin))
+                    .then(CommandSupport.argument(STATION_ARG, StringArgumentType.greedyString())
+                            .suggests(CommandSupport.suggestion(TppCommand::suggestStations))
                             .executes(TppCommand::removeStation)));
 
             // /tppset rule [use <count> [station]] — 查看/设置右键次数（管理员专属，无站点=全局，有站点=站点级）
             setRoot.then(Commands.literal("rule")
-                    .requires(CommandSupport::isAdmin)
+                    .requires(CommandSupport.requirement(CommandSupport::isAdmin))
                     .then(Commands.literal("use")
-                            .then(Commands.argument("count", IntegerArgumentType.integer(1))
-                                    .suggests((context, builder) -> {
+                            .then(CommandSupport.argument("count", IntegerArgumentType.integer(1))
+                                    .suggests(CommandSupport.suggestion((context, builder) -> {
                                         CommandSupport.suggestMatching(builder,
                                                 java.util.List.of("1", "2", "3", "5", "10"));
                                         return builder.buildFuture();
-                                    })
+                                    }))
                                     .executes(TppCommand::setUseCount)
-                                    .then(Commands.argument(RULE_STATION_ARG, StringArgumentType.greedyString())
-                                            .suggests(TppCommand::suggestStations)
+                                    .then(CommandSupport.argument(RULE_STATION_ARG, StringArgumentType.greedyString())
+                                            .suggests(CommandSupport.suggestion(TppCommand::suggestStations))
                                             .executes(TppCommand::setUseCount))))
                     .executes(TppCommand::showRules));
 

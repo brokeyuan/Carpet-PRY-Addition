@@ -173,15 +173,20 @@ public final class FakeGameResults extends PryJsonStore {
     protected void applyData(JsonObject data) {
         Map<String, Map<UUID, Entry>> parsed = new LinkedHashMap<>();
         JsonElement gamesElement = data.get("games");
-        if (gamesElement != null && gamesElement.isJsonObject()) {
+        if (gamesElement == null || !gamesElement.isJsonObject()) {
+            requireBackupBeforeSave("games");
+        } else {
             for (Map.Entry<String, JsonElement> gameEntry : gamesElement.getAsJsonObject().entrySet()) {
                 if (!gameEntry.getValue().isJsonObject()) {
+                    requireBackupBeforeSave("games/" + gameEntry.getKey());
                     continue;
                 }
                 JsonObject boardObject = gameEntry.getValue().getAsJsonObject();
                 Map<UUID, Entry> board = new LinkedHashMap<>();
                 JsonElement entriesElement = boardObject.get("entries");
-                if (entriesElement != null && entriesElement.isJsonObject()) {
+                if (entriesElement == null || !entriesElement.isJsonObject()) {
+                    requireBackupBeforeSave("games/" + gameEntry.getKey() + "/entries");
+                } else {
                     for (Map.Entry<String, JsonElement> entry : entriesElement.getAsJsonObject().entrySet()) {
                         try {
                             UUID id = UUID.fromString(entry.getKey());
@@ -197,7 +202,8 @@ public final class FakeGameResults extends PryJsonStore {
                             record.bestTimeTicks = object.has("bestTimeTicks")
                                     ? object.get("bestTimeTicks").getAsInt() : 0;
                             board.put(id, record);
-                        } catch (RuntimeException ignored) {
+                        } catch (RuntimeException invalidEntry) {
+                            requireBackupBeforeSave("games/" + gameEntry.getKey() + "/entries/" + entry.getKey());
                         }
                     }
                 }

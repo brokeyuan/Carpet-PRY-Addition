@@ -61,11 +61,11 @@ public final class TextCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             LiteralArgumentBuilder<CommandSourceStack> text = Commands.literal("text")
                     // 主规则 = false 时整棵命令树不可见（boolean 规则直接判值）
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.textAnimation))
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.textAnimation)))
                     // 单 greedy 分支：目标前缀（@a / 在线玩家名）在 execute 内剥离，
                     // 目标参数必填，首词非目标时报错
-                    .then(Commands.argument("text", StringArgumentType.greedyString())
-                            .suggests(TextCommand::suggestInput)
+                    .then(CommandSupport.argument("text", StringArgumentType.greedyString())
+                            .suggests(CommandSupport.suggestion(TextCommand::suggestInput))
                             .executes(ctx -> execute(ctx)));
             dispatcher.register(text);
         });

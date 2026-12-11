@@ -46,11 +46,11 @@ public class TptoCommand {
 
             // === /tpto — 玩家传送命令（规则关闭时整棵命令不可见）===
             LiteralArgumentBuilder<CommandSourceStack> tptoRoot = Commands.literal("tpto")
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.serverTransfer));
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.serverTransfer)));
 
             // /tpto <地址|展示名|标识> — greedy 使裸中文/含空格展示名可直接输入
-            tptoRoot.then(Commands.argument(SERVER_ARG, StringArgumentType.greedyString())
-                    .suggests(TptoCommand::suggestTargets)
+            tptoRoot.then(CommandSupport.argument(SERVER_ARG, StringArgumentType.greedyString())
+                    .suggests(CommandSupport.suggestion(TptoCommand::suggestTargets))
                     .executes(TptoCommand::transfer));
 
             // /tpto（无参数）— 列出可转移服务器
@@ -59,35 +59,35 @@ public class TptoCommand {
 
             // === /tptoset — 服务器管理命令（规则关闭或非管理员时整棵不可见）===
             LiteralArgumentBuilder<CommandSourceStack> setRoot = Commands.literal("tptoset")
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.serverTransfer)
-                            && CommandSupport.isAdmin(source));
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.serverTransfer)
+                            && CommandSupport.isAdmin(source)));
 
             setRoot.executes(TptoCommand::manageList);
 
             // /tptoset addserver <地址:端口> — 只登记地址
             setRoot.then(Commands.literal("addserver")
-                    .then(Commands.argument(ARGS_ARG, StringArgumentType.greedyString())
+                    .then(CommandSupport.argument(ARGS_ARG, StringArgumentType.greedyString())
                             .executes(TptoCommand::addServer)));
 
             // /tptoset display <地址:端口> [展示名] — 设置/清除展示名
             setRoot.then(Commands.literal("display")
-                    .then(Commands.argument(ARGS_ARG, StringArgumentType.greedyString())
+                    .then(CommandSupport.argument(ARGS_ARG, StringArgumentType.greedyString())
                             .executes(TptoCommand::setDisplay)));
 
             // /tptoset alias <展示名|地址:端口|标识> <标识> — 添加标识（可多次）
             setRoot.then(Commands.literal("alias")
-                    .then(Commands.argument(ARGS_ARG, StringArgumentType.greedyString())
+                    .then(CommandSupport.argument(ARGS_ARG, StringArgumentType.greedyString())
                             .executes(TptoCommand::addAlias)));
 
             // /tptoset unalias <展示名|地址:端口|标识> <标识> — 删除单个标识
             setRoot.then(Commands.literal("unalias")
-                    .then(Commands.argument(ARGS_ARG, StringArgumentType.greedyString())
+                    .then(CommandSupport.argument(ARGS_ARG, StringArgumentType.greedyString())
                             .executes(TptoCommand::removeAlias)));
 
             // /tptoset removeserver <地址|展示名|标识> — 删除整台服务器
             setRoot.then(Commands.literal("removeserver")
-                    .then(Commands.argument(SERVER_ARG, StringArgumentType.greedyString())
-                            .suggests(TptoCommand::suggestTargets)
+                    .then(CommandSupport.argument(SERVER_ARG, StringArgumentType.greedyString())
+                            .suggests(CommandSupport.suggestion(TptoCommand::suggestTargets))
                             .executes(TptoCommand::removeServer)));
 
             setRoot.then(Commands.literal("reload")
@@ -148,7 +148,11 @@ public class TptoCommand {
             return 0;
         }
         TptoConfigManager.ServerEntry server = resolved.entry();
+        //#if MC >= 260400
+        //$$ player.connection.send(new ClientboundTransferPacket(server.host(), server.port(), java.util.Map.of()));
+        //#else
         player.connection.send(new ClientboundTransferPacket(server.host(), server.port()));
+        //#endif
         source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.tpto.transferring",
                 server.effectiveDisplayName(), server.address()), false);
         return 1;

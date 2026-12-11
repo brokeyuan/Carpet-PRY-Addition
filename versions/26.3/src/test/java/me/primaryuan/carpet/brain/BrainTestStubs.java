@@ -666,7 +666,14 @@ public final class BrainTestStubs {
             // 标签集可能未初始化（standalone Holder）或为不可变集（物品 Holder 的
             // Set.of()）：统一换成可变副本再挂，保留既有标签
             java.util.Set<net.minecraft.tags.TagKey<T>> mutable =
-                    tags != null ? new java.util.HashSet<>(tags) : new java.util.HashSet<>();
+                    //#if MC >= 260400
+                    //$$ new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
+                    //#else
+                    new java.util.HashSet<>();
+                    //#endif
+            if (tags != null) {
+                mutable.addAll(tags);
+            }
             mutable.add(tag);
             field.set(holder, mutable);
         } catch (Exception e) {

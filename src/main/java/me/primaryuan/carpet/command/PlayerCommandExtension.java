@@ -8,7 +8,6 @@ import me.primaryuan.carpet.i18n.ServerI18n;
 import me.primaryuan.carpet.util.DropSlotScheduler;
 import carpet.patches.EntityPlayerMPFake;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -52,7 +51,7 @@ public final class PlayerCommandExtension {
      */
     public static LiteralArgumentBuilder<CommandSourceStack> buildDropAllNode() {
         return FrequencyCommandTree.build("dropall", new DropAllHandler())
-                .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerDropAll));
+                .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerDropAll)));
     }
 
     /** dropall 的频率命令业务处理：把模式落到 {@link DropSlotScheduler} 并发送反馈 */

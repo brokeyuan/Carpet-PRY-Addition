@@ -11,7 +11,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
+import net.minecraft.tags.FluidTags;
 
 import java.util.EnumSet;
 
@@ -129,7 +129,7 @@ public class PlayerPanicGoal extends PlayerGoal {
                         }
                         BlockPos candidate = origin.offset(dx, dy, dz);
                         FluidState fluid = this.mob.level().getFluidState(candidate);
-                        if (fluid.is(Fluids.WATER) || fluid.is(Fluids.FLOWING_WATER)) {
+                        if (fluid.is(FluidTags.WATER)) {
                             return candidate.immutable();
                         }
                     }

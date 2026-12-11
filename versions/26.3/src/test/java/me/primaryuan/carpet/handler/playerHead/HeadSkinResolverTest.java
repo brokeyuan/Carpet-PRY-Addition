@@ -171,7 +171,11 @@ class HeadSkinResolverTest {
         private volatile boolean textured;
 
         TestServer() {
+            //#if MC >= 260400
+            //$$ super(null, null, null, null, Optional.empty(), null, null, null, null, false, null, 0L);
+            //#else
             super(null, null, null, null, Optional.empty(), null, null, null, null, false, null);
+            //#endif
         }
 
         static TestServer withProfile() throws Exception {

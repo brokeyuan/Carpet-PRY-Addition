@@ -1,5 +1,7 @@
 Carpet PRY Addition is a server-side Fabric extension for the [fabric-carpet](https://github.com/gnembon/fabric-carpet) mod, developed for the **Primaryuan Server**. It adds 41 main Carpet rules (plus 2 companion rules) and 20 root commands (plus the `/fg` alias and `/player` extensions) covering bug fixes, fake player enhancements, player interaction, and survival gameplay expansion.
 
+Minecraft 26.4 is supported with Java 25, Fabric Loader 0.20.1, Fabric API 0.169.3+26.4, and Carpet 26.4. Use the mod JAR built for your Minecraft version.
+
 ---
 
 ## Bug Fixes

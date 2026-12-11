@@ -18,7 +18,6 @@ import me.primaryuan.carpet.magicbrush.MagicBrushServices;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -77,7 +76,7 @@ public class MagicBrushCommand {
             for (String value : SMOOTHNESS) actions.add(setting("smooth", value));
             // 规则关闭时整棵命令不可见（不显示、不可执行）
             dispatcher.register(Commands.literal("magicbrush")
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.magicBrush))
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.magicBrush)))
                     .executes(ctx -> showPanel(ctx.getSource()))
                     .then(PryActionPanel.register(dispatcher, "magicbrush", actions, MagicBrushCommand::showPanel))
                     .then(Commands.literal("on").executes(MagicBrushCommand::on))
@@ -88,49 +87,49 @@ public class MagicBrushCommand {
                     .then(Commands.literal("status").executes(MagicBrushCommand::status))
                     .then(Commands.literal("color")
                             .then(Commands.literal("auto").executes(MagicBrushCommand::colorAuto))
-                            .then(Commands.argument("color", com.mojang.brigadier.arguments.StringArgumentType.word())
-                                    .suggests(COLOR_SUGGESTIONS)
+                            .then(CommandSupport.argument("color", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion(COLOR_SUGGESTIONS))
                                     .executes(MagicBrushCommand::color)))
                     .then(Commands.literal("width")
-                            .then(Commands.argument("width", FloatArgumentType.floatArg(
+                            .then(CommandSupport.argument("width", FloatArgumentType.floatArg(
                                             BrushLimits.MIN_WIDTH, BrushLimits.MAX_WIDTH))
-                                    .suggests((context, builder) -> {
+                                    .suggests(CommandSupport.suggestion((context, builder) -> {
                                         CommandSupport.suggestMatching(builder, WIDTHS);
                                         return builder.buildFuture();
-                                    })
+                                    }))
                                     .executes(MagicBrushCommand::width)))
                     .then(Commands.literal("depth")
-                            .then(Commands.argument("depth", FloatArgumentType.floatArg(
+                            .then(CommandSupport.argument("depth", FloatArgumentType.floatArg(
                                             (float) BrushLimits.MIN_DEPTH, (float) BrushLimits.MAX_DEPTH))
-                                    .suggests((context, builder) -> {
+                                    .suggests(CommandSupport.suggestion((context, builder) -> {
                                         CommandSupport.suggestMatching(builder, DEPTHS);
                                         return builder.buildFuture();
-                                    })
+                                    }))
                                     .executes(MagicBrushCommand::depth)))
                     .then(Commands.literal("smooth")
-                            .then(Commands.argument("smooth", IntegerArgumentType.integer(
+                            .then(CommandSupport.argument("smooth", IntegerArgumentType.integer(
                                             BrushLimits.MIN_SMOOTH, BrushLimits.MAX_SMOOTH))
-                                    .suggests((context, builder) -> {
+                                    .suggests(CommandSupport.suggestion((context, builder) -> {
                                         CommandSupport.suggestMatching(builder, SMOOTHNESS);
                                         return builder.buildFuture();
-                                    })
+                                    }))
                                     .executes(MagicBrushCommand::smooth)))
                     .then(tool)
                     .then(Commands.literal("snap")
                             .then(Commands.literal("on").executes(ctx -> configure(ctx, s -> s.setSnapping(true))))
                             .then(Commands.literal("off").executes(ctx -> configure(ctx, s -> s.setSnapping(false)))))
                     .then(Commands.literal("restore").executes(ctx -> restore(ctx, null))
-                            .then(Commands.argument("stroke", net.minecraft.commands.arguments.UuidArgument.uuid())
+                            .then(CommandSupport.argument("stroke", net.minecraft.commands.arguments.UuidArgument.uuid())
                                     .executes(ctx -> restore(ctx, net.minecraft.commands.arguments.UuidArgument.getUuid(ctx, "stroke")))))
                     .then(Commands.literal("undo").executes(MagicBrushCommand::undo))
                     .then(Commands.literal("redo").executes(MagicBrushCommand::redo))
                     .then(Commands.literal("clear").executes(MagicBrushCommand::clear))
                     // 管理员清画：等级 4（与 /tppset 等跨玩家管理命令同一规范）
                     .then(Commands.literal("admin")
-                            .requires(CommandSupport::isAdmin)
+                            .requires(CommandSupport.requirement(CommandSupport::isAdmin))
                             .then(Commands.literal("clear")
                                     .then(Commands.literal("player")
-                                            .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                                            .then(CommandSupport.argument("player", GameProfileArgument.gameProfile())
                                                     .executes(MagicBrushCommand::adminClearPlayer)))
                                     .then(Commands.literal("all").executes(MagicBrushCommand::adminClearAll))
                                     .then(Commands.literal("global").executes(MagicBrushCommand::adminClearGlobal)))));

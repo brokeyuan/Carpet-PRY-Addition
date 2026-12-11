@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ["1.21", "1.21.1", "1.21.3", "1.21.4", "1.21.5", "1.21.8", "1.21.10", "1.21.11", "26.1.2", "26.2", "26.3"]
+        version: ["1.21", "1.21.1", "1.21.3", "1.21.4", "1.21.5", "1.21.8", "1.21.10", "1.21.11", "26.1.2", "26.2", "26.3", "26.4"]
 
     steps:
       - uses: actions/checkout@v7
@@ -48,21 +48,43 @@ jobs:
         run: |
           mkdir -p ./run
           echo eula=true > ./run/eula.txt
-          set +e
-          timeout 420 ./gradlew ${{ matrix.version }}:runServer --console=plain > boot.log 2>&1
-          set -e
-          echo "--- boot.log tail ---"
-          tail -n 30 boot.log
-          if grep -qiE "MixinApplyError|Critical injection failure|InvalidMixinException|InjectionError|Error applying mixin" boot.log; then
-            echo "::error::Mixin application error detected on ${{ matrix.version }}"
-            grep -inE "mixin" boot.log | tail -n 40 || true
+          # Feed the server task directly so Gradle daemon stdin handling is irrelevant.
+          export BOOT_CONSOLE="$RUNNER_TEMP/boot-console"
+          mkfifo "$BOOT_CONSOLE"
+          exec 3<>"$BOOT_CONSOLE"
+          cat > "$RUNNER_TEMP/boot-console.gradle" <<'GRADLE'
+          allprojects {
+              tasks.withType(JavaExec).matching { it.name == 'runServer' }.configureEach {
+                  doFirst { standardInput = new FileInputStream(System.getenv('BOOT_CONSOLE')) }
+              }
+          }
+          GRADLE
+          timeout 420 ./gradlew "${{ matrix.version }}:runServer" --console=plain \
+            -I "$RUNNER_TEMP/boot-console.gradle" 3>&- > boot.log 2>&1 &
+          server_job=$!
+          wait_for_log() {
+            until grep -Eq "$1" boot.log; do
+              if ! kill -0 "$server_job" 2>/dev/null; then
+                tail -n 40 boot.log
+                return 1
+              fi
+              sleep 1
+            done
+          }
+          wait_for_log 'Server thread/INFO.*Done \([0-9.]+s\)!'
+          echo 'execute store success storage pry:ci probe byte 1 run carpet magicBrush' >&3
+          echo 'execute if data storage pry:ci {probe:1b} run say PRY_BOOT_RULE_OK' >&3
+          wait_for_log 'Server thread/INFO.*\[Server\] PRY_BOOT_RULE_OK'
+          echo 'save-all flush' >&3
+          wait_for_log 'Server thread/INFO.*Saved the game'
+          echo 'stop' >&3
+          exec 3>&-
+          wait "$server_job"
+          grep -Eq 'Server thread/INFO.*Stopping server' boot.log
+          if grep -qiE 'MixinApplyError|Critical injection failure|InvalidMixinException|InjectionError|Error applying mixin' boot.log; then
+            echo "::error::Mixin application error on ${{ matrix.version }}"
             exit 1
           fi
-          if ! grep -q "Done" boot.log; then
-            echo "::error::Server failed to boot on ${{ matrix.version }}"
-            exit 1
-          fi
-          echo "Mixin boot check passed for ${{ matrix.version }}"
 
       - name: Upload boot.log
         if: always()

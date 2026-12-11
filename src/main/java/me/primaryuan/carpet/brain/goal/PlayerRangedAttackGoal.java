@@ -3,7 +3,6 @@ package me.primaryuan.carpet.brain.goal;
 import me.primaryuan.carpet.brain.BrainTeams;
 import me.primaryuan.carpet.brain.PlayerGoal;
 import me.primaryuan.carpet.brain.PryMob;
-import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -252,6 +251,6 @@ public class PlayerRangedAttackGoal extends PlayerGoal {
     private static float getPowerForTime(int ticks, int chargeTime) {
         float f = (float) ticks / chargeTime;
         f = (f * f + f * 2.0F) / 3.0F; // 二次缓升，与原版一致
-        return Mth.clamp(f, 0.0F, 1.0F);
+        return Math.clamp(f, 0.0F, 1.0F);
     }
 }

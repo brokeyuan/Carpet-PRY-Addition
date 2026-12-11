@@ -49,50 +49,50 @@ public final class FrequencyCommandTree {
         root.then(Commands.literal("continuous").executes(ctx -> handler.startMode(ctx,
                 new ModeSpec(ScheduleMode.CONTINUOUS, 1, 0, 0, "continuous"))));
         root.then(Commands.literal("interval")
-                .then(Commands.argument("ticks", IntegerArgumentType.integer(1))
-                        .suggests((ctx, builder) -> {
+                .then(CommandSupport.argument("ticks", IntegerArgumentType.integer(1))
+                        .suggests(CommandSupport.suggestion((ctx, builder) -> {
                             CommandSupport.suggestMatching(builder, List.of("20", "40", "100", "200"));
                             return builder.buildFuture();
-                        })
+                        }))
                         .executes(ctx -> {
                             int ticks = IntegerArgumentType.getInteger(ctx, "ticks");
                             return handler.startMode(ctx,
                                     new ModeSpec(ScheduleMode.INTERVAL, ticks, 0, 0, "interval", ticks));
                         })));
         root.then(Commands.literal("after")
-                .then(Commands.argument("ticks", IntegerArgumentType.integer(1))
-                        .suggests((ctx, builder) -> {
+                .then(CommandSupport.argument("ticks", IntegerArgumentType.integer(1))
+                        .suggests(CommandSupport.suggestion((ctx, builder) -> {
                             CommandSupport.suggestMatching(builder, List.of("20", "40", "100", "200"));
                             return builder.buildFuture();
-                        })
+                        }))
                         .executes(ctx -> {
                             int ticks = IntegerArgumentType.getInteger(ctx, "ticks");
                             return handler.startMode(ctx,
                                     new ModeSpec(ScheduleMode.AFTER, ticks, 0, 0, "after", ticks));
                         })));
         root.then(Commands.literal("perTick")
-                .then(Commands.argument("times", IntegerArgumentType.integer(1, 20))
-                        .suggests((ctx, builder) -> {
+                .then(CommandSupport.argument("times", IntegerArgumentType.integer(1, 20))
+                        .suggests(CommandSupport.suggestion((ctx, builder) -> {
                             CommandSupport.suggestMatching(builder, List.of("1", "2", "5", "10", "20"));
                             return builder.buildFuture();
-                        })
+                        }))
                         .executes(ctx -> {
                             int times = IntegerArgumentType.getInteger(ctx, "times");
                             return handler.startMode(ctx, new ModeSpec(ScheduleMode.PERTICK,
                                     ScheduleMode.perTickInterval(times), 0, 0, "perTick", times));
                         })));
         root.then(Commands.literal("randomly")
-                .then(Commands.argument("min", IntegerArgumentType.integer(1))
-                        .suggests((ctx, builder) -> {
+                .then(CommandSupport.argument("min", IntegerArgumentType.integer(1))
+                        .suggests(CommandSupport.suggestion((ctx, builder) -> {
                             CommandSupport.suggestMatching(builder, List.of("1", "5", "10", "20", "40", "100"));
                             return builder.buildFuture();
-                        })
-                        .then(Commands.argument("max", IntegerArgumentType.integer(1))
-                                .suggests((ctx, builder) -> {
+                        }))
+                        .then(CommandSupport.argument("max", IntegerArgumentType.integer(1))
+                                .suggests(CommandSupport.suggestion((ctx, builder) -> {
                                     CommandSupport.suggestMatching(builder,
                                             List.of("2", "10", "20", "40", "100", "200"));
                                     return builder.buildFuture();
-                                })
+                                }))
                                 .executes(ctx -> {
                                     int a = IntegerArgumentType.getInteger(ctx, "min");
                                     int b = IntegerArgumentType.getInteger(ctx, "max");

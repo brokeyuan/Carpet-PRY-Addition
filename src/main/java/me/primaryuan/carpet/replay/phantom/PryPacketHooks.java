@@ -44,7 +44,11 @@ final class PryPacketHooks
     /** 全量位置：1.21.11+ PositionSync（record 直构）；1.21~1.21.1 走 TeleportEntity 分支 */
     static Packet<?> positionSync(int entityId, Vec3 pos, float yaw, float pitch)
     {
-        //#if MC >= 260300
+        //#if MC >= 260400
+        //$$ // The replay sends the recorded head yaw immediately after the position packet.
+        //$$ return new ClientboundEntityPositionSyncPacket(
+        //$$         entityId, PositionPath.of(pos), yaw, pitch, yaw, false);
+        //#elseif MC >= 260300
         //$$ return new ClientboundEntityPositionSyncPacket(
         //$$         entityId, net.minecraft.world.entity.PositionPath.of(pos), yaw, pitch, false);
         //#elseif MC >= 12111

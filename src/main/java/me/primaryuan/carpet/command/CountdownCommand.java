@@ -69,7 +69,7 @@ public final class CountdownCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("countdown")
                     // 权限等级 2（LEVEL_GAMEMASTERS）；规则门控在各执行体内做，保证关闭时有明确提示
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.countdown))
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.countdown)))
                     .then(startBranch())
                     .then(Commands.literal("pause").executes(CountdownCommand::executePause))
                     .then(Commands.literal("resume").executes(CountdownCommand::executeResume))
@@ -79,43 +79,43 @@ public final class CountdownCommand {
                     .then(Commands.literal("remove").then(timeNode(CountdownCommand::executeRemove)))
                     .then(Commands.literal("set")
                             .then(Commands.literal("time").then(timeNode(CountdownCommand::executeSetTime)))
-                            .then(Commands.literal("display").then(Commands.argument("display", StringArgumentType.word())
-                                    .suggests(CountdownCommand::suggestDisplay)
+                            .then(Commands.literal("display").then(CommandSupport.argument("display", StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion(CountdownCommand::suggestDisplay))
                                     .executes(CountdownCommand::executeSetDisplay)))
-                            .then(Commands.literal("players").then(Commands.argument("players", EntityArgument.players())
+                            .then(Commands.literal("players").then(CommandSupport.argument("players", EntityArgument.players())
                                     .executes(CountdownCommand::executeSetPlayers)))
-                            .then(Commands.literal("last").then(Commands.argument("last", StringArgumentType.word())
-                                    .suggests(CountdownCommand::suggestTimeOrAll)
+                            .then(Commands.literal("last").then(CommandSupport.argument("last", StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion(CountdownCommand::suggestTimeOrAll))
                                     .executes(CountdownCommand::executeSetLast)))
-                            .then(Commands.literal("label").then(Commands.argument("label", StringArgumentType.greedyString())
+                            .then(Commands.literal("label").then(CommandSupport.argument("label", StringArgumentType.greedyString())
                                     .executes(CountdownCommand::executeSetLabel)))
-                            .then(Commands.literal("milestones").then(Commands.argument("mode", StringArgumentType.word())
-                                    .suggests(CountdownCommand::suggestOnOff)
+                            .then(Commands.literal("milestones").then(CommandSupport.argument("mode", StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion(CountdownCommand::suggestOnOff))
                                     .executes(CountdownCommand::executeSetMilestones)))
-                            .then(Commands.literal("sound").then(Commands.argument("mode", StringArgumentType.word())
-                                    .suggests(CountdownCommand::suggestOnOff)
+                            .then(Commands.literal("sound").then(CommandSupport.argument("mode", StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion(CountdownCommand::suggestOnOff))
                                     .executes(CountdownCommand::executeSetSound))));
             dispatcher.register(root);
         });
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> startBranch() {
-        RequiredArgumentBuilder<CommandSourceStack, ?> players = Commands.argument("players", EntityArgument.players())
+        RequiredArgumentBuilder<CommandSourceStack, ?> players = CommandSupport.argument("players", EntityArgument.players())
                 .executes(ctx -> executeStart(ctx, StringArgumentType.getString(ctx, "display"), true));
-        RequiredArgumentBuilder<CommandSourceStack, ?> display = Commands.argument("display", StringArgumentType.word())
-                .suggests(CountdownCommand::suggestDisplay)
+        RequiredArgumentBuilder<CommandSourceStack, ?> display = CommandSupport.argument("display", StringArgumentType.word())
+                .suggests(CommandSupport.suggestion(CountdownCommand::suggestDisplay))
                 .executes(ctx -> executeStart(ctx, StringArgumentType.getString(ctx, "display"), false))
                 .then(players);
-        RequiredArgumentBuilder<CommandSourceStack, ?> time = Commands.argument("time", StringArgumentType.word())
-                .suggests(CountdownCommand::suggestTime)
+        RequiredArgumentBuilder<CommandSourceStack, ?> time = CommandSupport.argument("time", StringArgumentType.word())
+                .suggests(CommandSupport.suggestion(CountdownCommand::suggestTime))
                 .executes(ctx -> executeStart(ctx, null, false))
                 .then(display);
         return Commands.literal("start").then(time);
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, ?> timeNode(Execute handler) {
-        return Commands.argument("time", StringArgumentType.word())
-                .suggests(CountdownCommand::suggestTime)
+        return CommandSupport.argument("time", StringArgumentType.word())
+                .suggests(CommandSupport.suggestion(CountdownCommand::suggestTime))
                 .executes(ctx -> handler.run(ctx));
     }
 

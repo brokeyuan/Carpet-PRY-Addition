@@ -37,7 +37,9 @@ public final class ReplayPermissions
 
     public static boolean isAdmin(ServerPlayer player)
     {
-        //#if MC >= 12111
+        //#if MC >= 260400
+        //$$ return player != null && net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS.check(player.permissions());
+        //#elseif MC >= 12111
         return player != null && net.minecraft.commands.Commands.LEVEL_GAMEMASTERS.check(player.permissions());
         //#else
         //$$ return player != null && player.hasPermissions(2);

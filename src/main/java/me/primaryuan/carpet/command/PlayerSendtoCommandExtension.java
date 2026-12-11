@@ -11,7 +11,6 @@ import me.primaryuan.carpet.i18n.ServerI18n;
 import me.primaryuan.carpet.util.SendtoLinkManager;
 import carpet.patches.EntityPlayerMPFake;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
@@ -42,10 +41,10 @@ public final class PlayerSendtoCommandExtension {
      */
     public static LiteralArgumentBuilder<CommandSourceStack> buildSendtoNode() {
         LiteralArgumentBuilder<CommandSourceStack> root = FrequencyCommandTree.build("sendto", new SendtoHandler())
-                .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerSendto));
+                .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerSendto)));
         // <target>：建立 源假人 → 目标假人 的链接并立即开始转移（默认 continuous）
-        root.then(Commands.argument("target", StringArgumentType.word())
-                .suggests(PlayerSendtoCommandExtension::suggestFakeTargets)
+        root.then(CommandSupport.argument("target", StringArgumentType.word())
+                .suggests(CommandSupport.suggestion(PlayerSendtoCommandExtension::suggestFakeTargets))
                 .executes(SendtoHandler::addLink));
         return root;
     }

@@ -20,7 +20,13 @@ public class PlayerCommandMixin {
             remap = false,
             cancellable = true
     )
-    private static void overwriteSuggestsPlayerList(CommandSourceStack source, CallbackInfoReturnable<Collection<String>> cir) {
+    private static void overwriteSuggestsPlayerList(
+            //#if MC >= 260400
+            //$$ net.minecraft.server.MinecraftServer server,
+            //#else
+            CommandSourceStack source,
+            //#endif
+            CallbackInfoReturnable<Collection<String>> cir) {
         String suggestionList = CarpetPrimaryuanSettings.fakePlayerNameSuggestions;
         // 规则关闭（空值）：不覆盖，保持 Carpet 原版建议
         if (suggestionList == null || suggestionList.isBlank()) {
@@ -35,7 +41,11 @@ public class PlayerCommandMixin {
                 players.add(name);
             }
         }
+        //#if MC >= 260400
+        //$$ players.addAll(java.util.List.of(server.getPlayerNames()));
+        //#else
         players.addAll(source.getOnlinePlayerNames());
+        //#endif
         cir.setReturnValue(players);
     }
 }

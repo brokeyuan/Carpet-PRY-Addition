@@ -102,19 +102,19 @@ public final class PryCommand {
 
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            var root = Commands.literal("pry").requires(PryCommand::canOpen)
+            var root = Commands.literal("pry").requires(CommandSupport.requirement(PryCommand::canOpen))
                     .executes(ctx -> showIndex(dispatcher, ctx.getSource()));
             for (Page page : PAGES) {
                 if (hasSubmenu(page)) {
                     root.then(Commands.literal(page.id())
-                            .requires(source -> canUse(dispatcher, source, page.command()))
+                            .requires(CommandSupport.requirement(source -> canUse(dispatcher, source, page.command())))
                             .executes(ctx -> openPage(dispatcher, ctx.getSource(), page)));
                 }
             }
             var toggles = Commands.literal("toggle");
             for (Toggle toggle : TOGGLES) {
                 toggles.then(Commands.literal(toggle.command())
-                        .requires(source -> source.isPlayer() && canUse(dispatcher, source, toggle.command()))
+                        .requires(CommandSupport.requirement(source -> source.isPlayer() && canUse(dispatcher, source, toggle.command())))
                         .executes(ctx -> toggle(dispatcher, ctx.getSource(), toggle)));
             }
             root.then(toggles);
@@ -123,29 +123,29 @@ public final class PryCommand {
                     .then(Commands.literal("rules").executes(ctx -> showRuleDocs(ctx.getSource())))
                     .then(Commands.literal("commands")
                             .executes(ctx -> showCommandDocs(ctx.getSource()))
-                            .then(Commands.argument("name", StringArgumentType.word())
+                            .then(CommandSupport.argument("name", StringArgumentType.word())
                                     .executes(PryCommand::showCommandDoc)))
                     .then(Commands.literal("rule")
-                            .then(Commands.argument("name", StringArgumentType.word())
+                            .then(CommandSupport.argument("name", StringArgumentType.word())
                                     .executes(PryCommand::showRuleDoc))));
             root.then(Commands.literal("rules")
-                    .requires(source -> canManageRules(dispatcher, source))
+                    .requires(CommandSupport.requirement(source -> canManageRules(dispatcher, source)))
                     .executes(ctx -> showRules(ctx.getSource()))
-                    .then(Commands.argument("rule", StringArgumentType.word())
-                            .suggests((ctx, builder) -> {
+                    .then(CommandSupport.argument("rule", StringArgumentType.word())
+                            .suggests(CommandSupport.suggestion((ctx, builder) -> {
                                 CommandSupport.suggestMatching(builder,
                                         switchableRules().stream().map(CarpetRule::name).toList());
                                 return builder.buildFuture();
-                            })
-                            .then(Commands.argument("value", StringArgumentType.word())
-                                    .suggests((ctx, builder) -> {
+                            }))
+                            .then(CommandSupport.argument("value", StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion((ctx, builder) -> {
                                         CarpetRule<?> selected = CarpetServer.settingsManager.getCarpetRule(
                                                 StringArgumentType.getString(ctx, "rule"));
                                         if (isSwitchable(selected)) {
                                             CommandSupport.suggestMatching(builder, selected.suggestions());
                                         }
                                         return builder.buildFuture();
-                                    })
+                                    }))
                                     .executes(ctx -> setRule(dispatcher, ctx)))));
             dispatcher.register(root);
         });

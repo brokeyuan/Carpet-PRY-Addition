@@ -54,7 +54,7 @@ public final class PvpCommand {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(Commands.literal("pvp")
                     // 规则 = false 时整棵命令树不可见
-                    .requires(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.peacefulPlayers))
+                    .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.peacefulPlayers)))
 
                     // /pvp —— 切换自己的 PVP（回执带新状态）
                     .executes(PvpCommand::toggleSelf)
@@ -69,20 +69,20 @@ public final class PvpCommand {
                     .then(Commands.literal("on")
                             .executes(ctx -> setSelf(ctx, PvpManager.STATE_ON))
                             .then(Commands.literal(SELECTOR_ALL)
-                                    .requires(PvpCommand::canModifyGlobal)
+                                    .requires(CommandSupport.requirement(PvpCommand::canModifyGlobal))
                                     .executes(ctx -> setGlobal(ctx, PvpManager.STATE_ON)))
-                            .then(Commands.argument("player", StringArgumentType.word())
-                                    .suggests(PvpCommand::suggestTargets)
+                            .then(CommandSupport.argument("player", StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion(PvpCommand::suggestTargets))
                                     .executes(ctx -> setTarget(ctx, PvpManager.STATE_ON))))
 
                     // /pvp off [player|@a]
                     .then(Commands.literal("off")
                             .executes(ctx -> setSelf(ctx, PvpManager.STATE_OFF))
                             .then(Commands.literal(SELECTOR_ALL)
-                                    .requires(PvpCommand::canModifyGlobal)
+                                    .requires(CommandSupport.requirement(PvpCommand::canModifyGlobal))
                                     .executes(ctx -> setGlobal(ctx, PvpManager.STATE_OFF)))
-                            .then(Commands.argument("player", StringArgumentType.word())
-                                    .suggests(PvpCommand::suggestTargets)
+                            .then(CommandSupport.argument("player", StringArgumentType.word())
+                                    .suggests(CommandSupport.suggestion(PvpCommand::suggestTargets))
                                     .executes(ctx -> setTarget(ctx, PvpManager.STATE_OFF)))));
         });
     }

@@ -69,12 +69,12 @@ public class PlayerLookControl {
         // pitch 为正朝下，与视线向量 y 分量符号相反
         float targetPitch = (float) (-(Mth.atan2(dy, Math.sqrt(horizontalSq)) * (180.0 / Math.PI)));
         float deltaYaw = Mth.wrapDegrees(targetYaw - this.player.getYRot());
-        deltaYaw = Mth.clamp(deltaYaw, -this.yRotSpeed, this.yRotSpeed);
+        deltaYaw = Math.clamp(deltaYaw, -this.yRotSpeed, this.yRotSpeed);
         float newYaw = this.player.getYRot() + deltaYaw;
         float newPitch = this.player.getXRot()
-                + Mth.clamp(Mth.wrapDegrees(targetPitch - this.player.getXRot()), -this.xRotSpeed, this.xRotSpeed);
+                + Math.clamp(Mth.wrapDegrees(targetPitch - this.player.getXRot()), -this.xRotSpeed, this.xRotSpeed);
         this.player.setYRot(newYaw);
-        this.player.setXRot(Mth.clamp(newPitch, -90.0F, 90.0F));
+        this.player.setXRot(Math.clamp(newPitch, -90.0F, 90.0F));
         // 玩家无独立身体/头部轴，同步头部/身体旋转保证追踪包内四项旋转一致
         this.player.setYHeadRot(newYaw);
         this.player.setYBodyRot(newYaw);

@@ -80,23 +80,23 @@ public final class HeadCommand {
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(Commands.literal("playerhead")
-                        .requires(HeadCommand::visible)
-                        .then(Commands.argument("source", StringArgumentType.word())
-                                .suggests(CommandSupport::suggestOnlinePlayers)
+                        .requires(CommandSupport.requirement(HeadCommand::visible))
+                        .then(CommandSupport.argument("source", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(CommandSupport::suggestOnlinePlayers))
                                 .executes(ctx -> give(ctx, 1, null))
-                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
-                                        .suggests((context, builder) -> {
+                                .then(CommandSupport.argument("count", IntegerArgumentType.integer(1, 64))
+                                        .suggests(CommandSupport.suggestion((context, builder) -> {
                                             CommandSupport.suggestMatching(builder,
                                                     List.of("1", "8", "16", "32", "64"));
                                             return builder.buildFuture();
-                                        })
+                                        }))
                                         .executes(ctx -> give(ctx,
                                                 IntegerArgumentType.getInteger(ctx, "count"), null))
-                                        .then(Commands.argument("targets", EntityArgument.players())
+                                        .then(CommandSupport.argument("targets", EntityArgument.players())
                                                 .executes(ctx -> give(ctx,
                                                         IntegerArgumentType.getInteger(ctx, "count"),
                                                         EntityArgument.getPlayers(ctx, "targets")))))
-                                .then(Commands.argument("targets", EntityArgument.players())
+                                .then(CommandSupport.argument("targets", EntityArgument.players())
                                         .executes(ctx -> give(ctx, 1,
                                                 EntityArgument.getPlayers(ctx, "targets")))))));
     }

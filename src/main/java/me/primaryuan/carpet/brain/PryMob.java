@@ -174,10 +174,10 @@ public interface PryMob {
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         float targetYaw = (float) (Mth.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0F;
         float targetPitch = (float) (-(Mth.atan2(dy, horizontal) * (180.0 / Math.PI)));
-        float deltaYaw = Mth.clamp(Mth.wrapDegrees(targetYaw - self.getYRot()), -yRotSpeed, yRotSpeed);
-        float deltaPitch = Mth.clamp(targetPitch - self.getXRot(), -xRotSpeed, xRotSpeed);
+        float deltaYaw = Math.clamp(Mth.wrapDegrees(targetYaw - self.getYRot()), -yRotSpeed, yRotSpeed);
+        float deltaPitch = Math.clamp(targetPitch - self.getXRot(), -xRotSpeed, xRotSpeed);
         self.setYRot(self.getYRot() + deltaYaw);
-        self.setXRot(Mth.clamp(self.getXRot() + deltaPitch, -90.0F, 90.0F));
+        self.setXRot(Math.clamp(self.getXRot() + deltaPitch, -90.0F, 90.0F));
     }
 
     // ===== 使用物品（骷髅/掠夺者拉弓蓄力全部走原生流程，零凭空造物）=====

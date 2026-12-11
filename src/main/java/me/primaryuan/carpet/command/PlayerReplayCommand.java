@@ -39,7 +39,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
-import static net.minecraft.commands.Commands.argument;
+import static me.primaryuan.carpet.command.CommandSupport.argument;
 import static net.minecraft.commands.Commands.literal;
 
 /**
@@ -64,10 +64,10 @@ public final class PlayerReplayCommand
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
         {
             var replay = literal("playereplay")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .executes(PlayerReplayCommand::replayPanel);
             var root = literal("playerrecord")
-                    .requires(PlayerReplayCommand::canUse)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canUse))
                     .executes(PlayerReplayCommand::mainPanel);
 
             // ===== 录制：准备页 → 开始 =====
@@ -78,11 +78,11 @@ public final class PlayerReplayCommand
             record.then(literal("objects").executes(PlayerReplayCommand::objectsPanel));
             record.then(literal("invite")
                     .then(argument("玩家", StringArgumentType.string())
-                            .suggests(CommandSupport::suggestOnlinePlayers)
+                            .suggests(CommandSupport.suggestion(CommandSupport::suggestOnlinePlayers))
                             .executes(PlayerReplayCommand::invitePlayer)));
             record.then(literal("uninvite")
                     .then(argument("玩家UUID", StringArgumentType.string())
-                            .suggests(PlayerReplayCommand::suggestTaskParticipants)
+                            .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskParticipants))
                             .executes(PlayerReplayCommand::uninvitePlayer)));
             record.then(literal("self")
                     .then(literal("on").executes(ctx -> toggleSelf(ctx, true)))
@@ -90,35 +90,35 @@ public final class PlayerReplayCommand
             record.then(literal("settings").executes(PlayerReplayCommand::settingsPanel));
             record.then(literal("duration")
                     .then(argument("秒", IntegerArgumentType.integer(ReplayLimits.MIN_DURATION_TICKS / 20, ReplayLimits.MAX_DURATION_TICKS / 20))
-                            .suggests((ctx, builder) -> {
+                            .suggests(CommandSupport.suggestion((ctx, builder) -> {
                                 CommandSupport.suggestMatching(builder, List.of("30", "60", "120", "300", "600"));
                                 return builder.buildFuture();
-                            })
+                            }))
                             .executes(PlayerReplayCommand::setDuration)));
             record.then(literal("access")
                     .then(literal("public").executes(ctx -> setTaskAccess(ctx, ReplayAccess.PUBLIC)))
                     .then(literal("private").executes(ctx -> setTaskAccess(ctx, ReplayAccess.PRIVATE))));
             record.then(literal("pause").executes(PlayerReplayCommand::recordPause)
                     .then(argument("任务ID", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskIds))
                             .executes(ctx -> recordPauseById(ctx, taskIdString(ctx)))));
             record.then(literal("resume").executes(PlayerReplayCommand::recordResume)
                     .then(argument("任务ID", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskIds))
                             .executes(ctx -> recordResumeById(ctx, taskIdString(ctx)))));
             record.then(literal("stop").executes(PlayerReplayCommand::stopRecording)
                     .then(argument("任务ID", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskIds))
                             .executes(ctx -> stopRecordingById(ctx, taskIdString(ctx)))));
             record.then(literal("retry").executes(PlayerReplayCommand::retryRecording)
                     .then(argument("任务ID", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskIds))
                             .executes(ctx -> retryRecordingById(ctx, taskIdString(ctx)))));
             record.then(literal("leave").executes(PlayerReplayCommand::leaveRecording));
             record.then(literal("discard").executes(ctx -> discardRecording(ctx, false, null))
                     .then(literal("confirm")
                             .then(argument("任务ID", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskIds))
                                     .executes(ctx -> discardRecording(ctx, true,
                                             taskIdString(ctx))))));
             root.then(record);
@@ -132,7 +132,7 @@ public final class PlayerReplayCommand
                     .executes(ctx -> discardRecording(ctx, false, null))
                     .then(literal("confirm")
                             .then(argument("任务ID", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskIds))
                                     .executes(ctx -> discardRecording(ctx, true,
                                             taskIdString(ctx))))));
 
@@ -140,63 +140,63 @@ public final class PlayerReplayCommand
             var invite = literal("invite")
                     .then(literal("accept")
                             .then(argument("任务ID", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskIds))
                                     .then(argument("令牌", StringArgumentType.string())
                                             .executes(ctx -> acceptInvite(ctx, true)))))
                     .then(literal("deny")
                             .then(argument("任务ID", StringArgumentType.string())
-                                    .suggests(PlayerReplayCommand::suggestTaskIds)
+                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskIds))
                                     .then(argument("令牌", StringArgumentType.string())
                                             .executes(ctx -> acceptInvite(ctx, false)))));
             root.then(invite);
 
             // ===== 幻影播放 =====
             var start = literal("start")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .executes(ctx -> startPlayback(ctx, null, false, false))
                     .then(argument("名称", StringArgumentType.string())
-                            .suggests(PlayerReplayCommand::suggestRecordingNames)
+                            .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingNames))
                             .executes(ctx -> startPlayback(ctx, StringArgumentType.getString(ctx, "名称"), false, false))
                             .then(literal("here")
                                     .executes(ctx -> startPlayback(ctx, StringArgumentType.getString(ctx, "名称"), true, false))));
             replay.then(start);
             replay.then(literal("startid")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .then(argument("录像ID", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                             .executes(ctx -> startPlaybackById(ctx, false, false))
                             .then(literal("here")
                                     .executes(ctx -> startPlaybackById(ctx, true, false)))));
             replay.then(literal("loop")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .then(argument("名称", StringArgumentType.string())
-                            .suggests(PlayerReplayCommand::suggestRecordingNames)
+                            .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingNames))
                             .executes(ctx -> startPlayback(ctx, StringArgumentType.getString(ctx, "名称"), false, true))));
             replay.then(literal("loopid")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .then(argument("录像ID", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                             .executes(ctx -> startPlaybackById(ctx, false, true))));
             replay.then(literal("pause")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .then(argument("回放ID", IntegerArgumentType.integer())
-                            .suggests(PlayerReplayCommand::suggestPlaybackIds)
+                            .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestPlaybackIds))
                             .executes(ctx -> pauseResume(ctx, IntegerArgumentType.getInteger(ctx, "回放ID"), true))));
             replay.then(literal("resume")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .then(argument("回放ID", IntegerArgumentType.integer())
-                            .suggests(PlayerReplayCommand::suggestPlaybackIds)
+                            .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestPlaybackIds))
                             .executes(ctx -> pauseResume(ctx, IntegerArgumentType.getInteger(ctx, "回放ID"), false))));
             replay.then(literal("end")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .then(argument("回放ID", IntegerArgumentType.integer())
-                            .suggests(PlayerReplayCommand::suggestPlaybackIds)
+                            .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestPlaybackIds))
                             .executes(PlayerReplayCommand::endPlayback)));
             replay.then(literal("playings")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .executes(PlayerReplayCommand::playingsPanel));
             replay.then(literal("endall")
-                    .requires(PlayerReplayCommand::canPlayPhantom)
+                    .requires(CommandSupport.requirement(PlayerReplayCommand::canPlayPhantom))
                     .executes(PlayerReplayCommand::endAll));
 
             // ===== 列表/详情/管理 =====
@@ -213,10 +213,10 @@ public final class PlayerReplayCommand
             root.then(favlist);
 
             var infoId = argument("录像ID", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                     .executes(ctx -> infoPanel(ctx, recordingId(ctx), "all", 1));
             infoId.then(argument("来源", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestSources)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestSources))
                     .executes(ctx -> infoPanel(ctx, recordingId(ctx),
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))
@@ -226,12 +226,12 @@ public final class PlayerReplayCommand
             root.then(literal("info").then(infoId));
 
             var renameId = argument("录像ID", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                     .then(argument("新名称", StringArgumentType.string())
                             .executes(ctx -> renameReplay(ctx, recordingId(ctx),
                                     StringArgumentType.getString(ctx, "新名称"), "all", 1)));
             renameId.then(argument("来源", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestSources)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestSources))
                     .then(argument("页", IntegerArgumentType.integer(1))
                             .then(argument("新名称", StringArgumentType.string())
                                     .executes(ctx -> renameReplay(ctx, recordingId(ctx),
@@ -241,13 +241,13 @@ public final class PlayerReplayCommand
             root.then(literal("rename").then(renameId));
 
             var accessId = argument("录像ID", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                     .then(literal("public").executes(ctx -> accessReplay(ctx, recordingId(ctx),
                             ReplayAccess.PUBLIC, "all", 1)))
                     .then(literal("private").executes(ctx -> accessReplay(ctx, recordingId(ctx),
                             ReplayAccess.PRIVATE, "all", 1)))
                     .then(argument("来源", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestSources)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestSources))
                             .then(argument("页", IntegerArgumentType.integer(1))
                                     .then(literal("public").executes(ctx -> accessReplay(ctx,
                                             recordingId(ctx), ReplayAccess.PUBLIC,
@@ -260,10 +260,10 @@ public final class PlayerReplayCommand
             root.then(literal("access").then(accessId));
 
             var favId = argument("录像ID", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                     .executes(ctx -> favorite(ctx, recordingId(ctx), true, "all", 1));
             favId.then(argument("来源", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestSources)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestSources))
                     .executes(ctx -> favorite(ctx, recordingId(ctx), true,
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))
@@ -272,10 +272,10 @@ public final class PlayerReplayCommand
                                     IntegerArgumentType.getInteger(ctx, "页")))));
             root.then(literal("fav").then(favId));
             var unfavId = argument("录像ID", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                     .executes(ctx -> favorite(ctx, recordingId(ctx), false, "all", 1));
             unfavId.then(argument("来源", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestSources)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestSources))
                     .executes(ctx -> favorite(ctx, recordingId(ctx), false,
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))
@@ -285,10 +285,10 @@ public final class PlayerReplayCommand
             root.then(literal("unfav").then(unfavId));
 
             var deleteId = argument("录像ID", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestRecordingIds)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
                     .executes(ctx -> deleteConfirm(ctx, recordingId(ctx), "all", 1));
             deleteId.then(argument("来源", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestSources)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestSources))
                     .executes(ctx -> deleteConfirm(ctx, recordingId(ctx),
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))
@@ -298,7 +298,7 @@ public final class PlayerReplayCommand
             var delConfirm = literal("confirm").executes(ctx -> deleteExec(ctx,
                     recordingId(ctx), "all", 1));
             delConfirm.then(argument("来源", StringArgumentType.string())
-                    .suggests(PlayerReplayCommand::suggestSources)
+                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestSources))
                     .executes(ctx -> deleteExec(ctx, recordingId(ctx),
                             StringArgumentType.getString(ctx, "来源"), 1))
                     .then(argument("页", IntegerArgumentType.integer(1))

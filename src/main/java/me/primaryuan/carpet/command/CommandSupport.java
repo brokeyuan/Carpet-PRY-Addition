@@ -1,8 +1,11 @@
 package me.primaryuan.carpet.command;
 
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.i18n.ServerI18n;
@@ -14,6 +17,7 @@ import carpet.utils.CommandHelper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 
 /**
  * 命令层共享工具：目标玩家解析、在线玩家名补全、档案名获取与管理员判定。
@@ -25,6 +29,66 @@ import java.util.concurrent.CompletableFuture;
 public final class CommandSupport {
 
     private CommandSupport() {}
+
+    public static <T> RequiredArgumentBuilder<CommandSourceStack, T> argument(String name, ArgumentType<T> type) {
+        //#if MC >= 260400
+        //$$ return Commands.argument(name, serializableArgument(type));
+        //#else
+        return Commands.argument(name, type);
+        //#endif
+    }
+
+    //#if MC >= 260400
+    //$$ @SuppressWarnings("unchecked")
+    //$$ private static <T> ArgumentType<T> serializableArgument(ArgumentType<T> type) {
+    //$$     // Each wrapper preserves the corresponding Brigadier argument's result type and bounds.
+    //$$     return (ArgumentType<T>) switch (type) {
+    //$$         case StringArgumentType string -> switch (string.getType()) {
+    //$$             case SINGLE_WORD -> net.minecraft.commands.arguments.StringArgument.word();
+    //$$             case QUOTABLE_PHRASE -> net.minecraft.commands.arguments.StringArgument.string();
+    //$$             case GREEDY_PHRASE -> net.minecraft.commands.arguments.StringArgument.greedyString();
+    //$$         };
+    //$$         case com.mojang.brigadier.arguments.IntegerArgumentType integer ->
+    //$$                 net.minecraft.commands.arguments.IntegerArgument.integer(integer.getMinimum(), integer.getMaximum());
+    //$$         case com.mojang.brigadier.arguments.DoubleArgumentType decimal ->
+    //$$                 net.minecraft.commands.arguments.DoubleArgument.doubleArg(decimal.getMinimum(), decimal.getMaximum());
+    //$$         case com.mojang.brigadier.arguments.FloatArgumentType decimal ->
+    //$$                 net.minecraft.commands.arguments.FloatArgument.floatArg(decimal.getMinimum(), decimal.getMaximum());
+    //$$         default -> type;
+    //$$     };
+    //$$ }
+    //#endif
+
+    public static Predicate<CommandSourceStack> requirement(Predicate<CommandSourceStack> predicate) {
+        //#if MC >= 260400
+        //$$ return new carpet.helpers.CommandSourceRequirement<>(predicate);
+        //#else
+        return predicate;
+        //#endif
+    }
+
+    public static SuggestionProvider<CommandSourceStack> suggestion(SuggestionProvider<CommandSourceStack> provider) {
+        //#if MC >= 260400
+        //$$ return net.minecraft.commands.suggestions.SuggestionProviders.serverOnly((server, context, builder) -> {
+        //$$     if (!(context.getSource().entity() instanceof ServerPlayer player)) {
+        //$$         return Suggestions.empty();
+        //$$     }
+        //$$     CommandSourceStack source = player.createCommandSourceStack().withPermission(context.getSource().permissions());
+        //$$     return provider.getSuggestions(withSuggestionSource(context, source), builder);
+        //$$ });
+        //#else
+        return provider;
+        //#endif
+    }
+
+    //#if MC >= 260400
+    //$$ @SuppressWarnings("unchecked")
+    //$$ private static CommandContext<CommandSourceStack> withSuggestionSource(
+    //$$         CommandContext<?> context, CommandSourceStack source) {
+    //$$     // Only the parsed arguments and input ranges are reused by our suggestion callbacks.
+    //$$     return ((CommandContext<CommandSourceStack>) context).copyFor(source);
+    //$$ }
+    //#endif
 
     public static boolean allowed(CommandSourceStack source, String ruleValue) {
         return switch (ruleValue) {
@@ -80,6 +144,14 @@ public final class CommandSupport {
         return builder.buildFuture();
     }
 
+    public static CompletableFuture<Suggestions> suggest(Iterable<String> candidates, SuggestionsBuilder builder) {
+        //#if MC >= 260400
+        //$$ return net.minecraft.commands.suggestions.SuggestionContext.suggest(candidates, builder);
+        //#else
+        return net.minecraft.commands.SharedSuggestionProvider.suggest(candidates, builder);
+        //#endif
+    }
+
     /**
      * 按忽略大小写的前缀过滤候选并写入 builder（regionMatches 替代 toLowerCase，零分配）。
      */
@@ -112,7 +184,9 @@ public final class CommandSupport {
      * 封装跨版本权限检查 API 差异。
      */
     public static boolean isAdmin(CommandSourceStack source) {
-        //#if MC <= 12110
+        //#if MC >= 260400
+        //$$ return net.minecraft.commands.CommandPermissionLevels.LEVEL_OWNERS.check(source.permissions());
+        //#elseif MC <= 12110
         //$$ return source.hasPermission(4);
         //#else
         return Commands.LEVEL_OWNERS.check(source.permissions());

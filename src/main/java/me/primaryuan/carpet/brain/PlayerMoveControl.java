@@ -128,7 +128,7 @@ public class PlayerMoveControl {
         // 1) 转向：以有限角速度把朝向拧到"玩家位置 → 目标位置"的方向
         float targetYaw = (float) (Mth.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0F;
         float deltaYaw = Mth.wrapDegrees(targetYaw - this.player.getYRot());
-        deltaYaw = Mth.clamp(deltaYaw, -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK);
+        deltaYaw = Math.clamp(deltaYaw, -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK);
         float newYaw = this.player.getYRot() + deltaYaw;
         this.player.setYRot(newYaw);
         this.player.setYHeadRot(newYaw);   // 同步头部/身体，追踪包内旋转数据一致
@@ -137,7 +137,7 @@ public class PlayerMoveControl {
         // 2) ★★★ 防鬼畜核心：不 setDeltaMovement / 不改坐标，
         //    只写玩家原生 zza/xxa（模拟按 W 键），位移交给本 tick 稍后的
         //    travel() 走原版行走物理（摩擦/疾跑/碰撞全原生）★★★
-        this.player.zza = (float) Mth.clamp(this.speedModifier, 0.1, 1.0);
+        this.player.zza = (float) Math.clamp(this.speedModifier, 0.1, 1.0);
         this.player.xxa = 0.0F;
         // 高移速系数 → 原生疾跑；降速档（回避 1.35→0.9、跟随→0.6）必须显式复位，
         // 否则假人保持疾跑状态/动画直到本条移动指令结束（原实现只置不复位）
