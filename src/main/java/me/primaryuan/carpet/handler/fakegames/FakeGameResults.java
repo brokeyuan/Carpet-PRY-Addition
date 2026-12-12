@@ -71,43 +71,51 @@ public final class FakeGameResults extends PryJsonStore {
 
     /** 结算入账；中途取消不记正常胜负，也不生成“取消”排行榜记录。 */
     public static boolean record(GameSession session, boolean cancelled, List<UUID> winners) {
-        if (!INSTANCE.active || cancelled || session == null || session.participants().isEmpty()) {
+        if (session == null || cancelled) {
+            return false;
+        }
+        GameOutcome frozen = session.outcome();
+        return frozen != null && frozen.winners().equals(winners) && record(frozen);
+    }
+
+    static boolean record(GameOutcome outcome) {
+        if (!INSTANCE.active || outcome.cancelled() || outcome.scores().isEmpty()) {
             return false;
         }
         if (INSTANCE.isReadOnly()) {
-            LOGGER.error("[FakeGameResults] Result {} cannot be recorded: results file is read-only", session.id);
+            LOGGER.error("[FakeGameResults] Result {} cannot be recorded: results file is read-only", outcome.sessionId());
             return false;
         }
-        if (!INSTANCE.recordedSessions.add(session.id)) {
+        if (!INSTANCE.recordedSessions.add(outcome.sessionId())) {
             return false;
         }
         while (INSTANCE.recordedSessions.size() > MAX_RECORDED_SESSIONS) {
             String oldest = INSTANCE.recordedSessions.iterator().next();
             INSTANCE.recordedSessions.remove(oldest);
         }
-        String key = session.resultKey();
+        String key = outcome.resultKey();
         Map<UUID, Entry> board = INSTANCE.games.computeIfAbsent(key, ignored -> new LinkedHashMap<>());
-        Set<UUID> winSet = new LinkedHashSet<>(winners);
-        Set<UUID> abandoned = session.abandoned();
-        for (UUID id : session.participants()) {
+        Set<UUID> winSet = new LinkedHashSet<>(outcome.winners());
+        Set<UUID> abandoned = outcome.abandoned();
+        for (UUID id : outcome.scores().keySet()) {
             Entry entry = board.computeIfAbsent(id, ignored -> new Entry());
-            entry.name = session.nameOf(id);
+            entry.name = outcome.names().get(id);
             entry.plays = safeAdd(entry.plays, 1);
             if (winSet.contains(id)) {
                 entry.wins = safeAdd(entry.wins, 1);
-                if (session.metric() == GameType.Metric.TIME && session.resultTicks() > 0) {
-                    int ticks = session.resultTicks();
+                if (outcome.metric() == GameType.Metric.TIME && outcome.ticks() > 0) {
+                    int ticks = outcome.ticks();
                     entry.bestTimeTicks = entry.bestTimeTicks <= 0
                             ? ticks : Math.min(entry.bestTimeTicks, ticks);
                 }
             }
-            if (session.finalDraw()) {
+            if (outcome.draw()) {
                 entry.draws = safeAdd(entry.draws, 1);
             }
             if (abandoned.contains(id)) {
                 entry.abandons = safeAdd(entry.abandons, 1);
             }
-            int score = session.finalScore(id);
+            int score = outcome.scores().get(id);
             entry.best = Math.max(entry.best, score);
             entry.total = safeAdd(entry.total, score);
         }
@@ -120,7 +128,7 @@ public final class FakeGameResults extends PryJsonStore {
             return true;
         }
         LOGGER.warn("[FakeGameResults] Result {} is in memory; retrying persistence after {} ticks",
-                session.id, SAVE_RETRY_TICKS);
+                outcome.sessionId(), SAVE_RETRY_TICKS);
         return false;
     }
 

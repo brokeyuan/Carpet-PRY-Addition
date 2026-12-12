@@ -182,7 +182,11 @@ public final class FgCommand {
                 .then(withSession(Commands.literal("cancel"), FgCommand::executeCancel))
                 .then(withSession(Commands.literal("stop"), FgCommand::executeCancel))
                 .then(withSession(Commands.literal("status"), FgCommand::executeStatus))
-                .then(withSession(Commands.literal("again"), FgCommand::executeAgain))
+                .then(Commands.literal("again")
+                        .executes(FgCommand::executeAgain)
+                        .then(CommandSupport.argument("session", StringArgumentType.word())
+                                .suggests(CommandSupport.suggestion(RESULT_SESSION_SUGGESTIONS))
+                                .executes(FgCommand::executeAgain)))
                 .then(Commands.literal("results")
                         .then(CommandSupport.argument("session", StringArgumentType.word())
                                 .suggests(CommandSupport.suggestion(RESULT_SESSION_SUGGESTIONS))
@@ -619,38 +623,29 @@ public final class FgCommand {
         if (player == null) {
             return 0;
         }
-        String sessionId;
-        try {
-            sessionId = StringArgumentType.getString(context, "session");
-        } catch (IllegalArgumentException e) {
-            GameSession current = currentSession(context, "session");
-            sessionId = current == null ? "" : current.id;
+        FakeGameManager manager = FakeGameManager.get();
+        String sessionId = argumentOrNull(context, "session");
+        if (sessionId == null) {
+            sessionId = manager.finishedSessionId();
         }
-        String result = FakeGameManager.get().again(sessionId, player);
+        String result = manager.again(sessionId, player, hasLevel2(context.getSource()));
         switch (result) {
-            case "created" -> {
-                GameSession session = FakeGameManager.get().current();
-                if (session != null) {
-                    player.sendSystemMessage(ServerI18n.tr(
-                            "carpetprimaryuan.fakegames.again_created", session.id));
-                    sendPrepare(session, player, context.getSource());
-                }
-            }
-            case "joined" -> {
-                GameSession session = FakeGameManager.get().current();
-                if (session != null) {
-                    player.sendSystemMessage(ServerI18n.tr(
-                            "carpetprimaryuan.fakegames.joined",
-                            ServerI18n.tr(session.type.nameKey()).getString()));
-                    sendPrepare(session, player, context.getSource());
-                }
+            case "created", "joined" -> {
+                GameSession session = manager.current();
+                Component message = "created".equals(result)
+                        ? ServerI18n.tr("carpetprimaryuan.fakegames.again_created", session.id)
+                        : ServerI18n.tr("carpetprimaryuan.fakegames.joined", ServerI18n.tr(session.type.nameKey()).getString());
+                player.sendSystemMessage(message);
+                sendPrepare(session, player, context.getSource());
+                return 1;
             }
             case "stale_session" -> player.sendSystemMessage(
                     ServerI18n.tr("carpetprimaryuan.fakegames.stale_session"));
-            default -> player.sendSystemMessage(
-                    ServerI18n.tr("carpetprimaryuan.fakegames.again_denied"));
+            case "create_denied" -> player.sendSystemMessage(
+                    ServerI18n.tr("carpetprimaryuan.fakegames.permission.denied", tr("permission.create")));
+            default -> player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.fakegames.again_denied"));
         }
-        return 1;
+        return 0;
     }
 
     /** 成绩面板：读取最近一局的冻结快照，退出后仍可查看。 */

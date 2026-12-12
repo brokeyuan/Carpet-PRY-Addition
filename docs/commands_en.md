@@ -939,7 +939,7 @@ The `fakeGames` rule controls the whole tree (hidden when off). `/fakegame` is t
 /fakegame cancel [session]         # end and clean up (adjust permission)
 /fakegame status [session]         # lobby/running panel, members, checks and settings
 /fakegame invite [session]         # members invite nearby players with the session ID (rate-limited)
-/fakegame again <session>          # play again with the same setup and still-valid venue
+/fakegame again [session]          # restart the last game or join its waiting lobby
 /fakegame results <session>        # frozen result of the most recent session
 /fakegame set <session> <key> <value>  # change the snapshot and remember your default; numeric settings accept bounded custom values
 /fakegame savedefault <session>    # save this session's settings as your personal default
@@ -969,7 +969,7 @@ The lobby no longer auto-starts when the minimum player count is met: a player w
 - Create, adjust and start are configured separately: `access` accepts `all`, `members`, `host` or `admin`; defaults are everyone for create, host for adjust/start.
 - `takeover` is a per-action "admin online takeover" switch, off by default. When enabled and a real admin is online, only admins may perform that action; when all admins are offline, the base access applies. Fake players neither count as online admins nor gain rights by controlling one.
 - Personal parameters are remembered per player and game; the session still uses its own snapshot, and `savedefault` copies the whole snapshot to your defaults. Admin defaults apply only when no personal value exists.
-- Parameters lock during the countdown. After the game, `[Play again]` reuses the setup and still-valid venue and re-checks eligibility before creating a new session.
+- Parameters lock during the countdown. After the game, `[Play again]` reuses the setup and still-valid venue and checks create permission for a new lobby. Players joining that lobby follow the usual join rules. Disabling the rule or stopping the server expires old buttons.
 
 ### Region and boundary
 

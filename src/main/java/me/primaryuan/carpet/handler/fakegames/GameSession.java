@@ -13,7 +13,6 @@ import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -92,11 +91,7 @@ public final class GameSession {
     private final GameLogic logic;
     private final PlayerLookup playerLookup;
 
-    private final Map<UUID, Integer> finalScores = new LinkedHashMap<>();
-    private List<UUID> finalWinners = List.of();
-    private boolean finalDraw;
-    private boolean finalCancelled;
-    private int resultTicks;
+    private GameOutcome outcome;
 
     private int validateCounter;
     private final Map<UUID, Integer> outOfBoundsTicks = new LinkedHashMap<>();
@@ -192,21 +187,12 @@ public final class GameSession {
         if (activeCount() >= type.maxPlayers) {
             return false;
         }
-        if (existing != null) {
-            existing.state = MemberState.ACTIVE;
-            existing.name = player.getName().getString();
-            existing.clearElimination();
-            broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.player_joined_chat",
-                    player.getName().getString(), activeCount(), members.size()));
-            playJoinSound();
-            refreshPreparation();
-            return true;
-        }
-        GameMember member = new GameMember(player.getUUID());
+        GameMember member = members.computeIfAbsent(player.getUUID(), GameMember::new);
+        member.state = MemberState.ACTIVE;
         member.name = player.getName().getString();
-        members.put(player.getUUID(), member);
+        member.clearElimination();
         broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.player_joined_chat",
-                player.getName().getString(), activeCount(), members.size()));
+                member.name, activeCount(), members.size()));
         playJoinSound();
         refreshPreparation();
         return true;
@@ -276,7 +262,7 @@ public final class GameSession {
             ServerPlayer player = player(id);
             Component message = selfMessages.get(id);
             if (player != null && message != null) {
-                player.sendSystemMessage(message);
+                sendChat(player, message);
             }
             broadcast(ServerI18n.tr("carpetprimaryuan.fakegames.player_left_chat", nameOf(id)));
             try {
@@ -700,188 +686,103 @@ public final class GameSession {
         if (phase != SessionPhase.RUNNING) {
             return;
         }
-        boolean scored = members.values().stream().anyMatch(m -> m.score != 0);
-        Component subtitle;
-        if (customSubtitle != null) {
-            subtitle = customSubtitle;
-        } else if (winners.size() == 1 && !scored) {
-            subtitle = ServerI18n.tr("carpetprimaryuan.fakegames.winner_subtitle", nameOf(winners.get(0)));
-        } else if (scored) {
-            subtitle = ServerI18n.tr("carpetprimaryuan.fakegames.final_score", scoreboardText());
-        } else {
-            subtitle = ServerI18n.tr("carpetprimaryuan.fakegames.draw_subtitle");
-        }
-        endSession(false, winners,
-                ServerI18n.tr("carpetprimaryuan.fakegames.finished_title"), subtitle);
+        endSession(winners, GameOutcome.End.COMPLETED, customSubtitle);
     }
 
     /** 异常终止（人数不足/超时/规则关闭/发起者退出/强制结束等） */
     public void cancel(String reasonKey, Object... reasonArgs) {
-        if (phase == SessionPhase.FINISHED) {
-            return;
-        }
-        endSession(true, List.of(),
-                ServerI18n.tr("carpetprimaryuan.fakegames.cancelled_title"),
-                ServerI18n.tr("carpetprimaryuan.fakegames.cancelled_reason",
-                        ServerI18n.tr("carpetprimaryuan.fakegames." + reasonKey, reasonArgs).getString()));
+        cancelWithReason(reasonKey, GameOutcome.End.CANCELLED, reasonArgs);
     }
 
-    private void endSession(boolean cancelled, List<UUID> winners, Component title, Component subtitle) {
+    private void cancelWithReason(String reasonKey, GameOutcome.End end, Object... reasonArgs) {
         if (phase == SessionPhase.FINISHED) {
             return;
         }
-        // 先冻结本局成绩：之后的清理、回调或离线变化都不再改写结算数据
-        finalScores.clear();
-        for (GameMember member : members.values()) {
-            if (participants.contains(member.id)) {
-                finalScores.put(member.id, member.score);
-            }
-        }
-        finalWinners = List.copyOf(winners);
-        finalDraw = !cancelled && winners.isEmpty();
-        finalCancelled = cancelled;
-        resultTicks = phaseTicks;
+        Component reason = ServerI18n.tr("carpetprimaryuan.fakegames." + reasonKey, reasonArgs);
+        endSession(List.of(), end, ServerI18n.tr("carpetprimaryuan.fakegames.cancelled_reason",
+                reason.getString()));
+    }
+
+    private void endSession(List<UUID> winners, GameOutcome.End end, Component subtitle) {
+        outcome = GameOutcome.capture(this, winners, end);
         phase = SessionPhase.FINISHED;
+        cleanupLogic();
         try {
-            for (ServerPlayer player : players(MemberState.ACTIVE)) {
-                try {
-                    FakeGameEffects.title(player, title, subtitle, 5, 60, 20);
-                    FakeGameEffects.sound(player, SoundEvents.NOTE_BLOCK_BELL, 1.0f,
-                            cancelled ? 0.6f : 1.2f);
-                } catch (Throwable t) {
-                    LOGGER.error("[FakeGames] finish effect failed", t);
-                }
-            }
-            for (ServerPlayer player : players(MemberState.ELIMINATED)) {
-                try {
-                    player.sendSystemMessage(subtitle);
-                } catch (Throwable t) {
-                    LOGGER.error("[FakeGames] finish message failed", t);
-                }
-            }
-            if (!cancelled && scored()) {
-                broadcast(Component.literal("§e" + scoreboardText()));
-            }
-            broadcast(subtitle);
+            FakeGameResults.record(outcome);
         } catch (Throwable t) {
-            LOGGER.error("[FakeGames] finish broadcast failed", t);
-        } finally {
-            try {
-                logic.onEnd(this);
-            } catch (Throwable t) {
-                LOGGER.error("[FakeGames] logic.onEnd failed", t);
-            } finally {
-                ended = true;
-                try {
-                    FakeGameResults.record(this, cancelled, winners);
-                } catch (Throwable t) {
-                    LOGGER.error("[FakeGames] result recording failed", t);
-                }
-                FakeGameManager.get().onSessionFinished(this);
-                sendResultPanel(title, subtitle, cancelled);
-            }
+            LOGGER.error("[FakeGames] result recording failed", t);
         }
-    }
-
-    /** 结束后给在线成员发续局面板；按钮携带旧场次 id，执行时再复核。 */
-    private void sendResultPanel(Component title, Component subtitle, boolean cancelled) {
-        for (GameMember member : members.values()) {
-            ServerPlayer player = player(member.id);
-            if (player == null) {
-                continue;
-            }
-            try {
-                player.sendSystemMessage(FakeGameUi.separator());
-                player.sendSystemMessage(FakeGameUi.line(
-                        Component.literal("§6§l" + title.getString() + " ").append(subtitle)));
-                player.sendSystemMessage(FakeGameUi.line(
-                        FakeGameUi.button(tr("result.again"), "/fakegame again " + id,
-                                tr("result.again_hover")),
-                        Component.literal("  "),
-                        FakeGameUi.button(tr("result.change"), "/fakegame list",
-                                tr("result.change_hover"), ChatFormatting.AQUA),
-                        Component.literal("  "),
-                        FakeGameUi.button(tr("result.scores"), "/fakegame results " + id,
-                                tr("result.scores_hover"), ChatFormatting.YELLOW)));
-                player.sendSystemMessage(FakeGameUi.separator());
-            } catch (Throwable t) {
-                LOGGER.error("[FakeGames] result panel failed", t);
-            }
+        if (outcome.canResume()) {
+            FakeGameManager.get().onSessionFinished(this, outcome);
         }
-        if (!cancelled && !finalScores.isEmpty()) {
+        try {
+            GameResultPanel.send(this, outcome, subtitle);
+        } catch (Throwable t) {
+            LOGGER.error("[FakeGames] result panel failed", t);
+        }
+        if (!outcome.cancelled() && !outcome.scores().isEmpty()) {
             LOGGER.info("[FakeGames] session {} finished, winners={}, scores={}",
-                    id, finalWinners, finalScores);
+                    id, outcome.winners(), outcome.scores());
         }
     }
 
-    private static String tr(String key) {
-        return ServerI18n.tr("carpetprimaryuan.fakegames." + key).getString();
+    private void cleanupLogic() {
+        if (ended) {
+            return;
+        }
+        ended = true;
+        try {
+            logic.onEnd(this);
+        } catch (Throwable t) {
+            LOGGER.error("[FakeGames] logic.onEnd failed", t);
+        }
     }
 
     /** 停服清理：即使取消流程抛异常也必须执行玩法清理；可重复调用。 */
     public void shutdown() {
+        shutdown("cancel_server_stop");
+    }
+
+    void shutdown(String reasonKey) {
         if (phase != SessionPhase.FINISHED) {
             try {
-                cancel("cancel_server_stop");
+                cancelWithReason(reasonKey, GameOutcome.End.SHUTDOWN);
             } catch (Throwable t) {
                 LOGGER.error("[FakeGames] shutdown cancel failed", t);
             }
         }
-        if (!ended) {
-            ended = true;
-            try {
-                logic.onEnd(this);
-            } catch (Throwable t) {
-                LOGGER.error("[FakeGames] shutdown cleanup failed", t);
-            }
-        }
         phase = SessionPhase.FINISHED;
-    }
-
-    private boolean scored() {
-        return members.values().stream().anyMatch(m -> m.score != 0);
-    }
-
-    private String scoreboardText() {
-        List<GameMember> ranked = new ArrayList<>(members.values());
-        ranked.sort(Comparator.comparingInt((GameMember m) -> m.score).reversed());
-        StringBuilder sb = new StringBuilder();
-        for (GameMember member : ranked) {
-            if (sb.length() > 0) {
-                sb.append("§7, §f");
-            }
-            sb.append(nameOf(member.id));
-            if (member.score != 0) {
-                sb.append("§7: ").append(member.score);
-            }
-        }
-        return sb.toString();
+        cleanupLogic();
     }
 
     // ==================== 成绩快照 ====================
 
+    GameOutcome outcome() {
+        return outcome;
+    }
+
     public int finalScore(UUID id) {
-        return finalScores.getOrDefault(id, 0);
+        return finalScores().getOrDefault(id, 0);
     }
 
     public Map<UUID, Integer> finalScores() {
-        return Map.copyOf(finalScores);
+        return outcome == null ? Map.of() : outcome.scores();
     }
 
     public List<UUID> finalWinners() {
-        return finalWinners;
+        return outcome == null ? List.of() : outcome.winners();
     }
 
     public boolean finalDraw() {
-        return finalDraw;
+        return outcome != null && outcome.draw();
     }
 
     public boolean finalCancelled() {
-        return finalCancelled;
+        return outcome != null && outcome.cancelled();
     }
 
     public int resultTicks() {
-        return resultTicks;
+        return outcome == null ? 0 : outcome.ticks();
     }
 
     // ==================== 消息与表现 ====================
@@ -891,8 +792,16 @@ public final class GameSession {
         for (GameMember member : members.values()) {
             ServerPlayer player = player(member.id);
             if (player != null) {
-                player.sendSystemMessage(message);
+                sendChat(player, message);
             }
+        }
+    }
+
+    private static void sendChat(ServerPlayer player, Component message) {
+        try {
+            player.sendSystemMessage(message);
+        } catch (RuntimeException error) {
+            LOGGER.warn("[FakeGames] message failed for {}", player.getUUID(), error);
         }
     }
 
@@ -1133,14 +1042,14 @@ public final class GameSession {
 
     /** 由 FakeGameManager 每服务端 tick 调用；返回 false 表示会话已结束 */
     boolean tick(MinecraftServer server) {
+        if (phase == SessionPhase.FINISHED) {
+            return false;
+        }
         phaseTicks++;
         switch (phase) {
             case WAITING -> tickWaiting();
             case COUNTDOWN -> tickCountdown();
             case RUNNING -> tickRunning();
-            case FINISHED -> {
-                return false;
-            }
         }
         return phase != SessionPhase.FINISHED;
     }

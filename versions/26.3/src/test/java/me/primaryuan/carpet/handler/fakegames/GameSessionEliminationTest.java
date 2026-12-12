@@ -64,6 +64,129 @@ class GameSessionEliminationTest {
     }
 
     @Test
+    void cleanupCannotRewriteSettlementOrRunTwice(@TempDir Path directory) throws Exception {
+        Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 2);
+        UUID winner = fixture.players.get(0).id;
+        GameLogic logic = new GameLogic() {
+            @Override
+            public void onEnd(GameSession session) {
+                GameMember member = session.member(winner);
+                member.score++;
+                member.name = "changed";
+                session.options.clear();
+                fixture.online.clear();
+                if (member.score == 8) {
+                    session.shutdown();
+                }
+            }
+        };
+        GameSession session = fixture.session(logic);
+        fixture.joinAll(session);
+        session.phase = SessionPhase.COUNTDOWN;
+        session.phaseTicks = GameSession.COUNTDOWN_TICKS;
+        session.tick(null);
+        assertEquals(SessionPhase.RUNNING, session.phase);
+        session.member(winner).score = 7;
+        String key = session.resultKey();
+        String name = session.nameOf(winner);
+        Map<String, String> options = Map.copyOf(session.options);
+        ResultsServer server = unsafe(ResultsServer.class);
+        server.world = directory;
+        FakeGameResults.onServerLoaded(server);
+        try {
+            session.finish(winner);
+            session.shutdown();
+            assertFalse(session.tick(null));
+            assertEquals(session.resultTicks(), session.phaseTicks);
+            assertEquals(8, session.member(winner).score);
+            assertEquals(7, session.finalScore(winner));
+            var resume = FakeGameManager.get().resume(session.id);
+            assertEquals(options, resume.options());
+            assertEquals(name, resume.names().get(winner));
+            assertEquals(7, resume.scores().get(winner));
+            var entry = FakeGameResults.personal(winner, key);
+            assertEquals(name, entry.name());
+            assertEquals(7, entry.best());
+            assertEquals(1, entry.plays());
+        } finally {
+            FakeGameResults.onServerClosed();
+            FakeGameManager.get().clearServerState();
+        }
+    }
+
+    @Test
+    void stoppingWorldInvalidatesPreviousResultsAndResumeButtons() throws Exception {
+        Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 2);
+        GameSession session = fixture.session(new RecordingLogic());
+        fixture.joinAll(session);
+        session.phase = SessionPhase.RUNNING;
+        session.finish(fixture.players.get(0).id);
+        FakeGameManager manager = FakeGameManager.get();
+        assertEquals(session.id, manager.finishedSessionId());
+        manager.clearServerState();
+        assertNull(manager.finishedSessionId());
+        assertNull(manager.resume(session.id));
+        assertEquals("stale_session", manager.again(session.id, fixture.players.get(0)));
+    }
+
+    @Test
+    void replayingFinishedGameRechecksCreatePermission() throws Exception {
+        Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 2);
+        GameSession session = fixture.session(new RecordingLogic());
+        fixture.joinAll(session);
+        session.cancel("cancel_stop");
+        FakeGameManager manager = FakeGameManager.get();
+        var previousAccess = FakeGameSettings.createAccess();
+        boolean previousTakeover = FakeGameSettings.takeoverCreate();
+        try {
+            setCreateAccess(FakeGameSettings.Access.ADMIN, false);
+            assertEquals("create_denied", manager.again(session.id, fixture.players.get(0), false));
+            assertNull(manager.current());
+            assertEquals(session.id, manager.finishedSessionId());
+        } finally {
+            manager.clearServerState();
+            setCreateAccess(previousAccess, previousTakeover);
+        }
+    }
+
+    private static void setCreateAccess(FakeGameSettings.Access access, boolean takeover) {
+        FakeGameSettings.setAccess(access, FakeGameSettings.adjustAccess(), FakeGameSettings.startAccess(),
+                takeover, FakeGameSettings.takeoverAdjust(), FakeGameSettings.takeoverStart());
+    }
+
+    @Test
+    void failedExitMessageDoesNotSkipLeaveOrSettlement() throws Exception {
+        Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 2);
+        RecordingLogic logic = new RecordingLogic();
+        GameSession session = fixture.session(logic);
+        fixture.joinAll(session);
+        session.phase = SessionPhase.RUNNING;
+        StubPlayer leaving = fixture.players.get(0);
+        leaving.failMessages = true;
+        assertTrue(session.removePlayer(leaving, "carpetprimaryuan.fakegames.left"));
+        assertEquals(1, logic.leaves.size());
+        assertEquals(1, logic.endCount);
+        assertEquals(List.of(fixture.players.get(1).id), session.finalWinners());
+    }
+
+    @Test
+    void resultPanelSendsCustomSubtitleAndScoresOnceDespiteBrokenRecipient() throws Exception {
+        Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 2);
+        GameSession session = fixture.session(new RecordingLogic());
+        fixture.joinAll(session);
+        session.phase = SessionPhase.COUNTDOWN;
+        session.phaseTicks = GameSession.COUNTDOWN_TICKS;
+        session.tick(null);
+        StubPlayer winner = fixture.players.get(1);
+        session.member(winner.id).score = 739;
+        winner.messages = new ArrayList<>();
+        fixture.players.get(0).failMessages = true;
+        session.finish(winner.id, Component.literal("unique subtitle"));
+        assertEquals(1, winner.messages.stream().filter(line -> line.contains("unique subtitle")).count());
+        assertEquals(1, winner.messages.stream().filter(line -> line.contains("739")).count());
+    }
+
+    @Test
     void failedResultWriteRetriesWithoutCountingTheSessionTwice(@TempDir Path directory) throws Exception {
         Fixture fixture = new Fixture(GameType.GRASS_IS_LAVA, 2);
         GameSession session = fixture.session(new RecordingLogic());
@@ -521,7 +644,17 @@ class GameSessionEliminationTest {
         @Override public float getAttackStrengthScale(float adjustTicks) { return 1.0f; }
         @Override public void resetAttackStrengthTicker() { }
         @Override public Component getName() { return Component.literal("p-" + id.toString().substring(0, 4)); }
-        @Override public void sendSystemMessage(Component message) { }
+        List<String> messages;
+        boolean failMessages;
+
+        @Override public void sendSystemMessage(Component message) {
+            if (failMessages) {
+                throw new IllegalStateException("disconnected");
+            }
+            if (messages != null) {
+                messages.add(message.getString());
+            }
+        }
     }
 
     @SuppressWarnings("unused")

@@ -59,7 +59,7 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
         ServerLifecycleEvents.SERVER_STOPPING.register(server ->
                 me.primaryuan.carpet.util.ShutdownGuard.run("假游戏停服取消",
                         () -> shutdown("cancel_server_stop")));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> seekerCounts.clear());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> clearServerState());
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> onQuit(handler.player));
         // 攻击输入阶段消费：命中合法游戏目标时取消原版 ServerPlayer.attack，
         // 因此不产生真实伤害、击退、火焰、耐久损耗或击杀统计；未消费的攻击继续走原版/PVP。
@@ -103,7 +103,7 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
     /** 规则观察者调用：规则关闭时安全结束进行中的游戏并清空状态 */
     public static void onRuleChanged() {
         if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakeGames)) {
-            INSTANCE.endIfActive("cancel_rule");
+            INSTANCE.shutdown("cancel_rule");
         }
     }
 
@@ -160,6 +160,10 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
      * 否则由点击者建立新局并重新检查资格（人数/区域/依赖全部重跑）。
      */
     public String again(String sessionId, ServerPlayer player) {
+        return again(sessionId, player, false);
+    }
+
+    public String again(String sessionId, ServerPlayer player, boolean actorAdmin) {
         Resume resume = lastFinished;
         boolean resumeMatches = resume != null && resume.sessionId().equals(sessionId);
         GameSession active = session;
@@ -173,6 +177,9 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
         if (!resumeMatches) {
             return "stale_session";
         }
+        if (!FakeGamePermissions.allowed(FakeGamePermissions.Action.CREATE, player, null, actorAdmin)) {
+            return "create_denied";
+        }
         BlockPos center = player.level() == resume.level() ? resume.center() : null;
         GameSession created = startInternal(player, resume.type(), resume.presetName(),
                 new LinkedHashMap<>(resume.options()), center, sessionId);
@@ -180,18 +187,10 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
     }
 
     /** 会话结束时由 GameSession 调用，保留一份配置快照供续局。 */
-    void onSessionFinished(GameSession finished) {
-        if (finished == null) {
-            return;
-        }
-        Map<UUID, String> names = new LinkedHashMap<>();
-        for (GameMember member : finished.allMembers()) {
-            names.put(member.id, finished.nameOf(member.id));
-        }
+    void onSessionFinished(GameSession finished, GameOutcome outcome) {
         lastFinished = new Resume(finished.id, finished.type, finished.presetName,
-                Map.copyOf(finished.options), Map.copyOf(finished.finalScores()),
-                Map.copyOf(names), List.copyOf(finished.finalWinners()), finished.finalDraw(),
-                finished.finalCancelled(), finished.level, finished.center);
+                outcome.options(), outcome.scores(), outcome.names(), outcome.winners(), outcome.draw(),
+                outcome.cancelled(), finished.level, finished.center);
     }
 
     /** 最近一局的场次 ID（成绩面板补全用）；没有已结束场次时返回 null。 */
@@ -304,46 +303,39 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
             return;
         }
         session.removePlayer(player, null);
-        if (session.members.values().stream().noneMatch(m -> m.state != MemberState.LEFT)) {
-            session.cancel("cancel_all_left");
-        }
     }
 
-    /** 停服：先走玩法结束/清理，再断开 tick。 */
+    /** 关闭规则或停服时立即释放调度和续局引用，避免跨世界复用上一场。 */
     private void shutdown(String reasonKey) {
         GameSession active = session;
-        if (active != null) {
-            try {
-                active.shutdown();
-            } catch (Throwable t) {
-                LOGGER.error("[FakeGames] shutdown failed", t);
+        try {
+            if (active != null) {
+                active.shutdown(reasonKey);
             }
+        } finally {
+            release();
+            lastFinished = null;
         }
-        release();
     }
 
-    private void clear() {
+    void clearServerState() {
         shutdown("cancel_server_stop");
+        seekerCounts.clear();
     }
 
     @Override
     public boolean tick(MinecraftServer server) {
         GameSession active = session;
-        if (active != null && CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakeGames)) {
+        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.fakeGames)) {
+            shutdown("cancel_rule");
+            return false;
+        }
+        if (active != null) {
             try {
                 active.tick(server);
             } catch (Throwable e) {
                 LOGGER.error("[FakeGameManager] Session tick crashed; cancelling", e);
-                try {
-                    active.cancel("cancel_error");
-                } catch (Throwable nested) {
-                    LOGGER.error("[FakeGameManager] Session cancel also failed", nested);
-                }
-                try {
-                    active.shutdown();
-                } catch (Throwable nested) {
-                    LOGGER.error("[FakeGameManager] Session shutdown also failed", nested);
-                }
+                active.shutdown("cancel_error");
                 release();
                 return false;
             }
@@ -357,6 +349,7 @@ public final class FakeGameManager implements ServerTickScheduler.TickTask {
 
     private void release() {
         session = null;
+        resumedFrom = null;
         if (tickHandle != null) {
             tickHandle.run();
             tickHandle = null;
