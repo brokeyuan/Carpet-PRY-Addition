@@ -77,11 +77,7 @@ public final class SendtoLinkManager {
     private static final class SourceLinks {
         final List<String> targets = new ArrayList<>();
         int cursor = 0;
-        ScheduleMode mode = ScheduleMode.CONTINUOUS;
-        int interval = 1;   // INTERVAL / PERTICK：触发间隔（tick）
-        int min = 1;        // RANDOMLY：最小间隔
-        int max = 1;        // RANDOMLY：最大间隔
-        int ticksUntilNext = 1;
+        ScheduleMode.Schedule schedule = new ScheduleMode.Schedule(ScheduleMode.CONTINUOUS, 1, 0, 0);
         int transferredStacks = 0;
         int transferredItems = 0;
     }
@@ -162,9 +158,8 @@ public final class SendtoLinkManager {
         }
         links.targets.add(canonicalTargetName);
         // 新条目默认 CONTINUOUS 启动；若此前处于 NONE（after 完成后暂停），追加目标时恢复调度
-        if (links.mode == ScheduleMode.NONE) {
-            links.mode = ScheduleMode.CONTINUOUS;
-            links.ticksUntilNext = 1;
+        if (links.schedule.paused()) {
+            links.schedule = new ScheduleMode.Schedule(ScheduleMode.CONTINUOUS, 1, 0, 0);
         }
         return LinkResult.SUCCESS;
     }
@@ -173,7 +168,7 @@ public final class SendtoLinkManager {
      * 设置该源的转移调度模式（须已建立至少一条链接）。
      *
      * @param mode     目标模式（不含 NONE）
-     * @param interval INTERVAL / PERTICK 的触发间隔（tick）
+     * @param interval INTERVAL / AFTER 的间隔，或 PERTICK 每 20 tick 的次数
      * @param min      RANDOMLY 最小间隔
      * @param max      RANDOMLY 最大间隔
      * @return 是否设置成功（无链接时 false）
@@ -183,12 +178,7 @@ public final class SendtoLinkManager {
         if (links == null || links.targets.isEmpty()) {
             return false;
         }
-        links.mode = mode;
-        links.interval = interval;
-        links.min = min;
-        links.max = max;
-        // 首次延迟：INTERVAL/PERTICK/AFTER 用 interval，RANDOMLY 用 min（保证最小延迟）
-        links.ticksUntilNext = mode == ScheduleMode.RANDOMLY ? min : Math.max(1, interval);
+        links.schedule = new ScheduleMode.Schedule(mode, interval, min, max);
         return true;
     }
 
@@ -259,11 +249,7 @@ public final class SendtoLinkManager {
             LINKS.remove(sourceName);
             return;
         }
-        if (links.mode == ScheduleMode.NONE || links.targets.isEmpty()) {
-            return;
-        }
-
-        if (--links.ticksUntilNext > 0) {
+        if (links.targets.isEmpty() || !links.schedule.due()) {
             return;
         }
 
@@ -274,13 +260,8 @@ public final class SendtoLinkManager {
             links.transferredItems += moved;
         }
 
-        // 计算下一次触发时机（源背包空也保留任务，等待新物品）
-        int next = links.mode.nextDelay(links.interval, links.min, links.max, moved > 0);
-        if (next < 0) {
-            // AFTER 一次性任务成功执行：暂停调度（链接保留，可再设频率重启）
-            links.mode = ScheduleMode.NONE;
-        } else {
-            links.ticksUntilNext = next;
+        if (links.schedule.finished(moved > 0)) {
+            links.schedule = new ScheduleMode.Schedule(ScheduleMode.NONE, 1, 0, 0); // AFTER 成功后保留链接，等待重新设置频率
         }
     }
 

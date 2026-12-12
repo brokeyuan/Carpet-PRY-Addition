@@ -1,5 +1,6 @@
 package me.primaryuan.carpet.replay.recorder;
 
+import me.primaryuan.carpet.command.ReplayUi;
 import me.primaryuan.carpet.replay.common.ReplayData;
 import me.primaryuan.carpet.replay.common.ReplayLimits;
 import me.primaryuan.carpet.replay.common.ReplayParticipant;
@@ -59,17 +60,18 @@ public final class ReplayRecorder
         return null;
     }
 
-    public static RecordingTask taskForParticipant(String uuid)
+    public static List<RecordingTask> leaveableTasks(String uuid)
     {
+        List<RecordingTask> matches = new ArrayList<>();
         for (RecordingTask task : TASKS.values())
         {
             RecordingRoster.Entry e = task.roster.get(uuid);
-            if (e != null && e.joined())
+            if (task.running() && e != null && e.joined() && e.joinMethod == ReplayParticipant.JoinMethod.INVITE)
             {
-                return task;
+                matches.add(task);
             }
         }
-        return null;
+        return matches;
     }
 
     public static List<RecordingTask> allTasks()
@@ -122,11 +124,27 @@ public final class ReplayRecorder
         {
             return "没有准备中的录制";
         }
-        String error = task.start(server);
+        String error = ReplayStorage.startBlockReason(server, task.ownerUuid());
+        if (error != null)
+        {
+            return error;
+        }
+        error = task.start(server);
         if (error == null)
         {
             LAST_CHECKPOINT.put(task.id(), (long) server.getTickCount());
             notifyOwner(server, task, "录制已开始：" + task.name());
+            for (RecordingRoster.Entry entry : task.roster.joinedEntries())
+            {
+                if (entry.joinMethod == ReplayParticipant.JoinMethod.INVITE)
+                {
+                    ServerPlayer invitee = server.getPlayerList().getPlayer(UUID.fromString(entry.uuid));
+                    if (invitee != null)
+                    {
+                        notifyJoined(invitee, task);
+                    }
+                }
+            }
         }
         return error;
     }
@@ -175,14 +193,22 @@ public final class ReplayRecorder
                 ? "公开（所有具备回放权限的玩家可观看与提取操作）"
                 : "私有（仅创作者与管理员可观看与提取操作）";
         target.sendSystemMessage(Component.literal(inviter.getName().getString() + " 邀请你参与录像"));
-        target.sendSystemMessage(me.primaryuan.carpet.command.ReplayUi.line(
-                me.primaryuan.carpet.command.ReplayUi.button("同意",
+        target.sendSystemMessage(ReplayUi.line(
+                ReplayUi.button("同意",
                         "/playerrecord invite accept " + task.id() + " " + token,
                         "录制时长：" + time + "\n访问范围：" + access, net.minecraft.ChatFormatting.GREEN),
                 " ",
-                me.primaryuan.carpet.command.ReplayUi.button("拒绝",
+                ReplayUi.button("拒绝",
                         "/playerrecord invite deny " + task.id() + " " + token,
                         "拒绝后不会加入本次录像", net.minecraft.ChatFormatting.RED)));
+    }
+
+    private static void notifyJoined(ServerPlayer invitee, RecordingTask task)
+    {
+        String status = task.paused() ? "已加入暂停中的录像 " : "正在参与录像 ";
+        invitee.sendSystemMessage(ReplayUi.line(status + task.ownerName() + " · " + task.name() + " ",
+                ReplayUi.button("退出录制", "/playerrecord record leave " + task.id(),
+                        "退出这份录制，保留已录内容", net.minecraft.ChatFormatting.RED)));
     }
 
     /** 受邀者处理邀请；返回反馈文本 */
@@ -203,11 +229,7 @@ public final class ReplayRecorder
             if (recording)
             {
                 task.joinLate(invitee, server);
-                invitee.sendSystemMessage(Component.literal("已加入，正在记录你的行为"));
-                invitee.sendSystemMessage(me.primaryuan.carpet.command.ReplayUi.line(
-                        me.primaryuan.carpet.command.ReplayUi.button("退出录制",
-                                "/playerrecord record leave", "普通邀请加入者可随时退出；已录内容保留",
-                                net.minecraft.ChatFormatting.RED)));
+                notifyJoined(invitee, task);
                 notifyOwner(server, task, invitee.getName().getString() + " 已加入录制");
                 return null;
             }
@@ -255,7 +277,7 @@ public final class ReplayRecorder
         }
         if (on)
         {
-            task.roster.addSelf();
+            return task.roster.addSelf();
         }
         else
         {
@@ -416,13 +438,20 @@ public final class ReplayRecorder
         {
             return;
         }
-        LAST_CHECKPOINT.put(task.id(), now);
         if (task.tick() <= 0)
         {
             return;
         }
         ReplayData snapshot = task.snapshotCheckpoint();
-        ReplayStorage.saveCheckpointAsync(server, snapshot);
+        if (ReplayStorage.saveCheckpointAsync(server, snapshot))
+        {
+            LAST_CHECKPOINT.put(task.id(), now);
+        }
+        else
+        {
+            // Avoid copying a full recording each tick while the queue is saturated.
+            LAST_CHECKPOINT.put(task.id(), now - CHECKPOINT_INTERVAL_TICKS + 20);
+        }
     }
 
     private static void sendActionBars(MinecraftServer server, RecordingTask task)
@@ -456,44 +485,77 @@ public final class ReplayRecorder
         }
     }
 
-    /**
-     * 正常停服：封存全部录制内容并等待 IO 队列完成；开服不恢复任何录制任务。
-     */
-    public static void shutdownAndSave(MinecraftServer server)
+    /** 关闭录制规则时结束在线录制，写入结果仍走正常的异步回调。 */
+    public static void finishAfterRuleDisable(MinecraftServer server)
     {
-        ReplayStorage.flushBlocking();
         for (RecordingTask task : new ArrayList<>(TASKS.values()))
         {
             if (task.preparing())
             {
                 task.markDiscarded();
-                continue;
+                TASKS.remove(task.id());
+                LAST_CHECKPOINT.remove(task.id());
             }
-            if (task.running() && !task.finishTracks())
+            else if (task.running() || task.failed())
             {
-                continue;
-            }
-            if (task.data().durationTicks() <= 0)
-            {
-                continue;
-            }
-            if (task.savedBeforeShutdown() || ReplayStorage.saveBlocking(server, task.data()))
-            {
-                ReplayStorage.deleteCheckpoint(server, task.id().toString());
-                task.markCompleted();
-            }
-            else if (ReplayStorage.saveCheckpointBlocking(server, task.data()))
-            {
-                task.markCompleted();
-            }
-            else
-            {
-                LOGGER.error("[replay] 停服时正式录像和最终检查点均保存失败: {}", task.id());
-                task.markSaveFailed("最终检查点写入失败");
+                stopAndSave(server, task, null);
             }
         }
-        TASKS.clear();
-        LAST_CHECKPOINT.clear();
+    }
+
+    /**
+     * 正常停服：封存全部录制内容并等待 IO 队列完成；开服不恢复任何录制任务。
+     */
+    public static void shutdownAndSave(MinecraftServer server)
+    {
+        shutdownAndSave(server, java.time.Duration.ofSeconds(15));
+    }
+
+    public static void shutdownAndSave(MinecraftServer server, java.time.Duration wait)
+    {
+        boolean drained = ReplayStorage.flushBlocking(wait);
+        if (!drained)
+        {
+            LOGGER.warn("[replay] 停服等待超时或中断，逐个保存最终检查点");
+        }
+        for (RecordingTask task : new ArrayList<>(TASKS.values()))
+        {
+            try
+            {
+                finishOnShutdown(server, task, drained);
+            }
+            catch (RuntimeException error)
+            {
+                task.markSaveFailed("停服收尾异常");
+                LOGGER.error("[replay] 停服收尾异常: {}", task.id(), error);
+            }
+            TASKS.remove(task.id());
+            LAST_CHECKPOINT.remove(task.id());
+        }
+    }
+
+    private static void finishOnShutdown(MinecraftServer server, RecordingTask task, boolean drained)
+    {
+        if (task.preparing() || (task.running() && !task.finishTracks()) || task.data().durationTicks() <= 0)
+        {
+            task.markDiscarded();
+            return;
+        }
+        // A late formal write wins over its checkpoint during recovery. Never join an unfinished save.
+        if (task.savedBeforeShutdown() || (drained && ReplayStorage.saveBlocking(server, task.data())))
+        {
+            ReplayStorage.deleteCheckpoint(server, task.id().toString());
+            task.markCompleted();
+        }
+        else if (ReplayStorage.saveCheckpointBlocking(server, task.data()))
+        {
+            task.markCompleted();
+        }
+        else
+        {
+            LOGGER.error("[replay] 停服时未能保全最终录像: {}", task.id());
+            task.markSaveFailed("最终检查点写入失败");
+        }
     }
 
     public static int activeCount()

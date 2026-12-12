@@ -2,15 +2,12 @@ package me.primaryuan.carpet.replay.recorder;
 
 import me.primaryuan.carpet.replay.common.ReplayAccess;
 import me.primaryuan.carpet.replay.common.ReplayData;
-import me.primaryuan.carpet.replay.common.ReplayLimits;
 import me.primaryuan.carpet.replay.common.ReplayParticipant;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
-import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -189,15 +186,6 @@ public final class RecordingTask
         {
             return "任务已开始或已结束";
         }
-        List<RecordingRoster.Entry> joined = roster.joinedEntries();
-        List<RecordingRoster.Entry> accepted = new ArrayList<>();
-        for (RecordingRoster.Entry e : roster.entries())
-        {
-            if (e.accepted())
-            {
-                accepted.add(e);
-            }
-        }
         RecordingRoster.InviteResult result = roster.start();
         if (result != RecordingRoster.InviteResult.OK)
         {
@@ -206,13 +194,12 @@ public final class RecordingTask
         state = State.RECORDING;
         data.metadata.access = roster.access();
         data.metadata.durationTicks = 0;
-        joined.addAll(accepted);
         // 名单在 start 后已经全部是 JOINED；用 roster 的最终名单保证已同意者也在内
         for (RecordingRoster.Entry e : roster.joinedEntries())
         {
             openRuntime(e, server);
         }
-        if (!joined.isEmpty() && runtime.isEmpty())
+        if (runtime.isEmpty())
         {
             state = State.FAILED;
             failure = "没有可用的录制对象";
@@ -526,7 +513,7 @@ public final class RecordingTask
 
     boolean savedBeforeShutdown()
     {
-        return saveResult != null && saveResult.join();
+        return saveResult != null && saveResult.getNow(false);
     }
 
     public void markCompleted()

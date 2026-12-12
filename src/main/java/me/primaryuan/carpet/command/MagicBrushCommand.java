@@ -8,7 +8,7 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.i18n.ServerI18n;
-import me.primaryuan.carpet.handler.fakegames.FakeGameUi;
+import me.primaryuan.carpet.util.ChatButtons;
 import me.primaryuan.carpet.magicbrush.BrushColors;
 import me.primaryuan.carpet.magicbrush.BrushLimits;
 import me.primaryuan.carpet.magicbrush.BrushMaterials;
@@ -121,6 +121,9 @@ public class MagicBrushCommand {
                     .then(Commands.literal("restore").executes(ctx -> restore(ctx, null))
                             .then(CommandSupport.argument("stroke", net.minecraft.commands.arguments.UuidArgument.uuid())
                                     .executes(ctx -> restore(ctx, net.minecraft.commands.arguments.UuidArgument.getUuid(ctx, "stroke")))))
+                    .then(Commands.literal("draft")
+                            .then(Commands.literal("retry").executes(ctx -> configure(ctx, s -> s.resolveDraft(true))))
+                            .then(Commands.literal("discard").executes(ctx -> configure(ctx, s -> s.resolveDraft(false)))))
                     .then(Commands.literal("undo").executes(MagicBrushCommand::undo))
                     .then(Commands.literal("redo").executes(MagicBrushCommand::redo))
                     .then(Commands.literal("clear").executes(MagicBrushCommand::clear))
@@ -143,14 +146,14 @@ public class MagicBrushCommand {
             return 0;
         }
         BrushSession session = MagicBrushManager.get(player);
-        source.sendSystemMessage(FakeGameUi.line(ServerI18n.tr("carpet.rule.magicBrush.name"),
+        source.sendSystemMessage(ChatButtons.line(ServerI18n.tr("carpet.rule.magicBrush.name"),
                 PryCommand.backButton(source)));
         if (session == null) {
             source.sendSystemMessage(CONTROLS.get(0).button("magicbrush"));
             return 1;
         }
         boolean drawing = session.penState() == BrushSession.PenState.DRAWING;
-        source.sendSystemMessage(FakeGameUi.line(CONTROLS.get(1).button("magicbrush"),
+        source.sendSystemMessage(ChatButtons.line(CONTROLS.get(1).button("magicbrush"),
                 CONTROLS.get(drawing ? 3 : 2).button("magicbrush"),
                 CONTROLS.get(4).button("magicbrush"), CONTROLS.get(5).button("magicbrush")));
         var tools = Component.empty();
@@ -197,11 +200,11 @@ public class MagicBrushCommand {
     private static int off(CommandContext<CommandSourceStack> context) {
         ServerPlayer player = CommandSupport.requirePlayer(context);
         if (player == null) return 0;
-        if (!MagicBrushManager.stop(player)) {
+        if (MagicBrushManager.get(player) == null) {
             player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.not_active"));
             return 0;
         }
-        return 1;
+        return MagicBrushManager.stop(player) ? 1 : 0;
     }
 
     private static int penDown(CommandContext<CommandSourceStack> context) {
@@ -427,12 +430,14 @@ public class MagicBrushCommand {
         return 1;
     }
 
-    /** 清画反馈：清掉笔画时报数量，仅清掉重做记录时明确说明 */
+    /** 清画反馈：清掉笔画时报数量，区分空范围和仅清理历史记录 */
     private static void announceClear(ServerPlayer player,
                                       me.primaryuan.carpet.magicbrush.BrushRepository.CommitResult result,
                                       String countKey) {
         if (result.affected().isEmpty()) {
-            player.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.admin.redo_only"));
+            player.sendSystemMessage(ServerI18n.tr(result.historyOnly()
+                    ? "carpetprimaryuan.magicbrush.admin.redo_only"
+                    : "carpetprimaryuan.magicbrush.admin.empty"));
             return;
         }
         player.sendSystemMessage(ServerI18n.tr(countKey, result.affected().size()));

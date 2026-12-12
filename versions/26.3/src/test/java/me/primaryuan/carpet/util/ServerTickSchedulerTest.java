@@ -88,6 +88,35 @@ public class ServerTickSchedulerTest {
     }
 
     @Test
+    void stoppingWorldClearsOnlyOneShotTasks() {
+        List<String> calls = new ArrayList<>();
+        Runnable detach = ServerTickScheduler.register(server -> calls.add("periodic"));
+        try {
+            ServerTickScheduler.registerDelayed(2, server -> calls.add("old"));
+            ServerTickScheduler.runTasks(null);
+            ServerTickScheduler.clearDelayedTasks();
+            ServerTickScheduler.registerDelayed(1, server -> calls.add("new"));
+            ServerTickScheduler.runTasks(null);
+            assertEquals(List.of("periodic", "periodic", "new"), calls);
+        } finally {
+            detach.run();
+        }
+    }
+
+    @Test
+    void cancelledDuringTickDoesNotRunFromSnapshot() {
+        Runnable[] cancel = new Runnable[1];
+        AtomicBoolean fired = new AtomicBoolean();
+        ServerTickScheduler.register(server -> {
+            cancel[0].run();
+            return false;
+        });
+        cancel[0] = ServerTickScheduler.registerDelayed(1, server -> fired.getAndSet(true));
+        ServerTickScheduler.runTasks(null);
+        assertFalse(fired.get());
+    }
+
+    @Test
     void finishedTasksAreRemoved() {
         int[] runs = {0};
         Runnable detach = ServerTickScheduler.register(server -> {

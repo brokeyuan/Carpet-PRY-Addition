@@ -477,6 +477,8 @@ class BrushStoreRepositoryTest {
         var cleared = repo.clear(owner, dim);
         assertTrue(cleared.ok(), cleared.detail());
         assertTrue(cleared.affected().isEmpty(), "没有已保存笔画");
+        assertTrue(cleared.historyOnly());
+        assertFalse(repo.clear(owner, dim).historyOnly());
         assertFalse(repo.redo(owner, dim).ok(), "重做记录必须一并清除");
 
         // 维度清画与全清同样处理只剩 redo 的范围
@@ -484,12 +486,16 @@ class BrushStoreRepositoryTest {
         assertTrue(repo.undo(owner, dim).ok());
         var byDim = repo.clearDimension(dim);
         assertTrue(byDim.ok(), byDim.detail());
+        assertTrue(byDim.historyOnly());
+        assertFalse(repo.clearDimension(dim).historyOnly());
         assertFalse(repo.redo(owner, dim).ok(), "维度清画后重做不得恢复");
 
         assertTrue(repo.commit(longStroke(UUID.randomUUID(), owner, nether, 0.08f, 2)).ok());
         assertTrue(repo.undo(owner, nether).ok());
         var global = repo.clearAll();
         assertTrue(global.ok(), global.detail());
+        assertTrue(global.historyOnly());
+        assertFalse(repo.clearAll().historyOnly());
         assertFalse(repo.redo(owner, nether).ok(), "全清后重做不得恢复");
     }
 

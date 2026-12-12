@@ -43,6 +43,7 @@ public final class RecordingRoster
         /** 仅普通邀请；管理员直接添加为空 */
         public UUID token;
         public long invitedAtMillis;
+        private boolean previouslyJoined;
 
         Entry(String uuid, String name, ReplayParticipant.JoinMethod joinMethod, State state)
         {
@@ -87,10 +88,24 @@ public final class RecordingRoster
         addSelf();
     }
 
-    public void addSelf()
+    private boolean hasRoom()
     {
+        if (entries.size() >= ReplayLimits.MAX_PARTICIPANTS)
+        {
+            entries.values().removeIf(entry -> entry.state == State.DECLINED);
+        }
+        return entries.size() < ReplayLimits.MAX_PARTICIPANTS;
+    }
+
+    public boolean addSelf()
+    {
+        if (!entries.containsKey(ownerUuid) && !hasRoom())
+        {
+            return false;
+        }
         entries.put(ownerUuid, new Entry(ownerUuid, ownerName,
                 ReplayParticipant.JoinMethod.OWNER, State.JOINED));
+        return true;
     }
 
     public void removeSelf()
@@ -243,7 +258,7 @@ public final class RecordingRoster
                 return InviteResult.OK;
             }
         }
-        if (entries.size() >= ReplayLimits.MAX_PARTICIPANTS)
+        if (!hasRoom())
         {
             return InviteResult.NO_SLOT;
         }
@@ -347,7 +362,7 @@ public final class RecordingRoster
         {
             return InviteResult.OLD_TOKEN;
         }
-        e.state = State.DECLINED;
+        e.state = e.previouslyJoined ? State.LEFT : State.DECLINED;
         e.token = null;
         return InviteResult.OK;
     }
@@ -359,7 +374,16 @@ public final class RecordingRoster
         {
             return InviteResult.NOT_INVITED;
         }
-        entries.remove(targetUuid);
+        if (e.previouslyJoined)
+        {
+            // 已有轨道仍占一个参与者名额，取消重新邀请不能把它让给第 17 人。
+            e.state = State.LEFT;
+            e.token = null;
+        }
+        else
+        {
+            entries.remove(targetUuid);
+        }
         return InviteResult.OK;
     }
 
@@ -387,6 +411,7 @@ public final class RecordingRoster
         {
             return InviteResult.NOT_ALLOWED;
         }
+        e.previouslyJoined = true;
         e.state = State.LEFT;
         return InviteResult.OK;
     }

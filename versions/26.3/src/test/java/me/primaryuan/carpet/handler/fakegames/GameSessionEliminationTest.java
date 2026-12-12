@@ -108,15 +108,32 @@ class GameSessionEliminationTest {
         session.phaseTicks = GameSession.COUNTDOWN_TICKS;
         session.tick(null);
         UUID winner = fixture.players.get(0).id;
+        UUID overflow = UUID.randomUUID();
+        UUID fraction = UUID.randomUUID();
+        UUID negative = UUID.randomUUID();
         String original = """
-                {"version":1,"data":{"games":{"history":{"entries":{"%s":{"wins":7},"bad-id":{"wins":2}}}}}}
-                """.formatted(winner);
+                {"version":1,"data":{"games":{"history":{"entries":{
+                    "%s":{"wins":7.0,"total":2147483647},
+                    "%s":{"wins":2147483648},
+                    "%s":{"plays":1.9},
+                    "%s":{"draws":-1},
+                    "bad-id":{"wins":2}
+                }},"%s":{"entries":{
+                    "%s":{"plays":2147483647,"wins":2147483646}
+                }}}}}
+                """.formatted(winner, overflow, fraction, negative, session.resultKey(), winner);
         Path data = Files.createDirectories(directory.resolve("carpet-pry-addition"));
         Path file = data.resolve("fake-game-results.json");
         Files.writeString(file, original);
         FakeGameResults.onServerLoaded(server);
         try {
-            assertEquals(7, FakeGameResults.personal(winner, "history").wins());
+            var history = FakeGameResults.personal(winner, "history");
+            assertEquals(7, history.wins());
+            assertEquals(Integer.MAX_VALUE, history.total());
+            assertNull(FakeGameResults.personal(overflow, "history"));
+            assertNull(FakeGameResults.personal(fraction, "history"));
+            assertNull(FakeGameResults.personal(negative, "history"));
+            assertEquals(original, Files.readString(file));
             session.finish(winner);
             try (var backups = Files.newDirectoryStream(data, "*.bak")) {
                 assertEquals(original, Files.readString(backups.iterator().next()));
@@ -124,7 +141,10 @@ class GameSessionEliminationTest {
             FakeGameResults.onServerClosed();
             FakeGameResults.onServerLoaded(server);
             assertEquals(7, FakeGameResults.personal(winner, "history").wins());
-            assertEquals(1, FakeGameResults.personal(winner, session.resultKey()).wins());
+            var settled = FakeGameResults.personal(winner, session.resultKey());
+            assertEquals(Integer.MAX_VALUE, settled.wins());
+            assertEquals(Integer.MAX_VALUE, settled.plays());
+            assertEquals(1, FakeGameResults.personal(fixture.players.get(1).id, session.resultKey()).plays());
         } finally {
             FakeGameResults.onServerClosed();
         }

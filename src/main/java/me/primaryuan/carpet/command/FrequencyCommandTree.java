@@ -18,7 +18,7 @@ import java.util.List;
  *     | perTick &lt;times&gt; | randomly &lt;min&gt; &lt;max&gt; | stop
  * </pre>
  * 模式落地方式由 {@link Handler} 实现方决定；本类只负责统一的命令树形状、
- * 参数解析（含 randomly 的 min/max 归一化与 PERTICK 换算）与模式规格装配。
+ * 参数解析（含 randomly 的 min/max 归一化）与模式规格装配。
  * 反馈消息由实现方按 {@code started_<keySuffix>} 拼 i18n key 发送。
  */
 public final class FrequencyCommandTree {
@@ -79,7 +79,7 @@ public final class FrequencyCommandTree {
                         .executes(ctx -> {
                             int times = IntegerArgumentType.getInteger(ctx, "times");
                             return handler.startMode(ctx, new ModeSpec(ScheduleMode.PERTICK,
-                                    ScheduleMode.perTickInterval(times), 0, 0, "perTick", times));
+                                    times, 0, 0, "perTick", times));
                         })));
         root.then(Commands.literal("randomly")
                 .then(CommandSupport.argument("min", IntegerArgumentType.integer(1))

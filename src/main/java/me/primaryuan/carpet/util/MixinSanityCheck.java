@@ -79,7 +79,9 @@ public final class MixinSanityCheck {
     }
 
     private static void checkAll() {
+        //#if MC >= 12103
         checkPlayerHat();
+        //#endif
         checkRidingClientInteract();
         checkTowerCrossDimensionCarry();
         checkFixXaeroLib();
@@ -122,6 +124,7 @@ public final class MixinSanityCheck {
         }
     }
 
+    //#if MC >= 12103
     /** playerHat：LivingEntity.isEquippableInSlot(ItemStack, EquipmentSlot)Z（实例方法） */
     private static void checkPlayerHat() {
         if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerHat)) {
@@ -136,6 +139,8 @@ public final class MixinSanityCheck {
                     + "头部装备槽注入被静默跳过，请向模组作者反馈");
         }
     }
+
+    //#endif
 
     /** ridingPlayers：ProjectileUtil.getEntityHitResult 6 参静态方法（仅客户端注入） */
     private static void checkRidingClientInteract() {

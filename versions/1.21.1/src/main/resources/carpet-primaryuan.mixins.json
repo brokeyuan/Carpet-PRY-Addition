@@ -38,6 +38,7 @@
     "rule.unicodeArgument.StringReaderUnicodeSupportMixin",
     "rule.fixXaeroLib.PlayerConfigChannelPermissionUpdaterMixin",
     "rule.fixBluemap.PlayerListFakePlayerEventsMixin",
+    "rule.playerHat.LegacyArmorSlotMixin",
     "rule.playerHat.LivingEntityMixin",
     "rule.playerHat.ServerPlayerGameModeMixin",
     "rule.betterSnowball.SnowballMixin",

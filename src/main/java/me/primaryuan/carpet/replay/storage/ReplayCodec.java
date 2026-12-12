@@ -50,6 +50,10 @@ public final class ReplayCodec
             DataOutputStream out = new DataOutputStream(gos);
             writeData(out, data);
             out.close();
+            if (out.size() > ReplayLimits.MAX_FILE_BYTES)
+            {
+                throw new IllegalStateException("录像解压后超过读取上限: " + out.size());
+            }
             byte[] bytes = bos.toByteArray();
             if (bytes.length > ReplayLimits.MAX_FILE_BYTES)
             {
@@ -346,6 +350,10 @@ public final class ReplayCodec
         {
             throw new ReplayFormatException("参与者数量非法: " + data.participants.size());
         }
+        if (data.diagnostics.captureLimitations.size() > (1 << 12))
+        {
+            throw new ReplayFormatException("诊断记录数量超限");
+        }
         Set<String> ids = new HashSet<>();
         int frames = 0;
         int events = 0;
@@ -355,9 +363,18 @@ public final class ReplayCodec
             {
                 throw new ReplayFormatException("参与者 UUID 重复或为空");
             }
+            if (p.segments.size() > ReplayLimits.MAX_SEGMENTS_PER_PARTICIPANT)
+            {
+                throw new ReplayFormatException("参与者片段数量超限");
+            }
             int lastEnd = -1;
             for (ReplayParticipant.Segment seg : p.segments)
             {
+                if (seg.visual.segments.size() > ReplayLimits.MAX_SEGMENTS_PER_PARTICIPANT
+                        || seg.input.segmentStarts.size() > ReplayLimits.MAX_SEGMENTS_PER_PARTICIPANT)
+                {
+                    throw new ReplayFormatException("轨道片段数量超限");
+                }
                 int duration = seg.duration();
                 if (duration < 0 || seg.startTick < 0 || seg.startTick < lastEnd
                         || seg.endTick > total)

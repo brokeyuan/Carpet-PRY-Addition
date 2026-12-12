@@ -149,11 +149,17 @@ public class MagicBrushManager {
 
     /** 退出绘画：尽力提交当前笔，回收笔尖并还原调节槽位 */
     public static boolean stop(ServerPlayer raw) {
-        BrushSession session = SESSIONS.remove(raw.getUUID());
-        endAdjust(raw.getUUID());
+        BrushSession session = SESSIONS.get(raw.getUUID());
         if (session == null) {
             return false;
         }
+        if (session.hasDraft()) {
+            raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.draft.pending"));
+            return false;
+        }
+        if (!session.endPen() && session.hasDraft()) return false;
+        SESSIONS.remove(raw.getUUID());
+        endAdjust(raw.getUUID());
         session.end(false);
         raw.sendSystemMessage(ServerI18n.tr("carpetprimaryuan.magicbrush.off"));
         return true;
@@ -184,7 +190,7 @@ public class MagicBrushManager {
             if (result.ok()) {
                 MagicBrushServices.renderer().removeStrokeDisplays(target.stroke().id());
                 onStrokesRemoved(result.affected());
-                player.sendSystemMessage(me.primaryuan.carpet.handler.fakegames.FakeGameUi.button(
+                player.sendSystemMessage(me.primaryuan.carpet.util.ChatButtons.button(
                         ServerI18n.tr("carpetprimaryuan.command.pry.panel.restore_erase").getString(),
                         "/magicbrush restore " + target.stroke().id(), null, net.minecraft.ChatFormatting.AQUA));
             } else {

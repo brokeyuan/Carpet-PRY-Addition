@@ -1,6 +1,7 @@
 package me.primaryuan.carpet.mixins.rule.playerHat;
 
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
+import me.primaryuan.carpet.handler.playerHat.PlayerHatHandler;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.DamageTypeTags;
@@ -23,19 +24,14 @@ import java.util.List;
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin {
 
+    //#if MC >= 12103
     @Inject(method = "isEquippableInSlot", at = @At("HEAD"), cancellable = true, require = 0)
     private void playerHat$allowPlaceAnyItemInHeadEquipmentSlot(ItemStack itemStack, EquipmentSlot equipmentSlot, CallbackInfoReturnable<Boolean> cir) {
-        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerHat)) {
-            return;
-        }
-
-        if (equipmentSlot == EquipmentSlot.HEAD) {
-            LivingEntity livingEntity = (LivingEntity) (Object) this;
-            if (livingEntity.isAlwaysTicking()) {
-                cir.setReturnValue(true);
-            }
+        if (equipmentSlot == EquipmentSlot.HEAD && PlayerHatHandler.canEquipHat((LivingEntity) (Object) this)) {
+            cir.setReturnValue(true);
         }
     }
+    //#endif
 
     @Inject(method = "checkTotemDeathProtection", at = @At("RETURN"), cancellable = true)
     private void playerHat$useHeadTotem(DamageSource source, CallbackInfoReturnable<Boolean> cir) {

@@ -28,7 +28,7 @@ Server features are off by default. The client-side `ridingPlayersClientInteract
 
 ## Installation
 
-1. Ensure **Fabric Loader >= 0.16.0** is installed on the server
+1. Install Java and Fabric Loader for your Minecraft version. For **Minecraft 26.4**, use **Java 25**, **Fabric Loader 0.20.1**, **Fabric API 0.169.3+26.4**, and **Carpet 26.4**.
 2. Install required dependencies: **[Fabric Carpet](https://modrinth.com/mod/carpet)** + **[Fabric API](https://fabricmc.net/)**
 3. Optional: [skinrestorer](https://modrinth.com/mod/skinrestorer) (only needed for fake player skin features)
 4. Place the mod JAR in the server's `mods/` folder

@@ -22,7 +22,17 @@ public class BrushRepository {
     public enum Failure { NONE, NO_HISTORY, READ_ONLY, OVER_BUDGET, INVALID_DATA, IO_FAILURE }
 
     /** affected 为本次实际改变的笔画（undo/clear 为被删笔画，redo/commit 为写入笔画） */
-    public record CommitResult(boolean ok, Failure failure, String detail, List<BrushStroke> affected) {
+    public record CommitResult(boolean ok, Failure failure, String detail, List<BrushStroke> affected,
+                               boolean historyOnly) {
+        public CommitResult(boolean ok, Failure failure, String detail, List<BrushStroke> affected) {
+            this(ok, failure, detail, affected, false);
+        }
+
+        static CommitResult clearedWithoutStrokes(boolean clearedHistory) {
+            return new CommitResult(true, Failure.NONE, clearedHistory ? "cleared history" : "nothing to clear",
+                    List.of(), clearedHistory);
+        }
+
         static CommitResult success(String detail, List<BrushStroke> affected) {
             return new CommitResult(true, Failure.NONE, detail, List.copyOf(affected));
         }
@@ -39,6 +49,9 @@ public class BrushRepository {
     private static final Logger LOGGER = LogManager.getLogger("MagicBrush");
 
     private final BrushStore store;
+    private record OwnerDimension(UUID owner, String dimension) {}
+    private final Map<OwnerDimension, Integer> segmentsByOwner = new HashMap<>();
+    private int totalSegments;
     private BrushNeighborhood neighborhood;
     private final Map<String, BrushStroke> erased = new HashMap<>();
 
@@ -56,6 +69,7 @@ public class BrushRepository {
         var save = store.writeCandidate(fullSnapshotWithout(id));
         if (save.status() != BrushStore.SaveStatus.SUCCESS) return fromSaveFailure(save);
         entries.remove(id);
+        count(target, -target.segmentCount());
         neighborhood = null;
         erased.put(key(actor, dimension), target);
         return CommitResult.success("erased", List.of(target));
@@ -83,12 +97,13 @@ public class BrushRepository {
 
     /** 从存档加载；BROKEN/READ_ONLY 时仓库进入只读 */
     public void load() {
-        neighborhood = null;
+        release();
         BrushStore.LoadResult result = store.load();
         if (result.status() == BrushStore.LoadStatus.OK) {
             for (BrushStroke stroke : result.strokes()) {
                 strokes.computeIfAbsent(stroke.dimension(), k -> new LinkedHashMap<>())
                         .put(stroke.id(), stroke);
+                count(stroke, stroke.segmentCount());
             }
             LOGGER.info("magicbrush loaded {} strokes: {}", result.strokes().size(), result.detail());
         } else {
@@ -113,27 +128,19 @@ public class BrushRepository {
     }
 
     public int savedSegments(UUID owner, String dimension) {
-        LinkedHashMap<UUID, BrushStroke> map = strokes.get(dimension);
-        if (map == null) {
-            return 0;
-        }
-        int n = 0;
-        for (BrushStroke s : map.values()) {
-            if (s.owner().equals(owner)) {
-                n += s.segmentCount();
-            }
-        }
-        return n;
+        return segmentsByOwner.getOrDefault(new OwnerDimension(owner, dimension), 0);
     }
 
     public int totalSegments() {
-        int n = 0;
-        for (LinkedHashMap<UUID, BrushStroke> map : strokes.values()) {
-            for (BrushStroke s : map.values()) {
-                n += s.segmentCount();
-            }
-        }
-        return n;
+        return totalSegments;
+    }
+
+    private void count(BrushStroke stroke, int delta) {
+        OwnerDimension key = new OwnerDimension(stroke.owner(), stroke.dimension());
+        int next = segmentsByOwner.getOrDefault(key, 0) + delta;
+        if (next == 0) segmentsByOwner.remove(key);
+        else segmentsByOwner.put(key, next);
+        totalSegments += delta;
     }
 
     /** 追加一笔前的额度检查：本维度本人与全存档段数预算 */
@@ -165,6 +172,7 @@ public class BrushRepository {
         }
         strokes.computeIfAbsent(stroke.dimension(), k -> new LinkedHashMap<>())
                 .put(stroke.id(), stroke);
+        count(stroke, stroke.segmentCount());
         neighborhood = null;
         if (clearRedo) redoStacks.remove(key(stroke.owner(), stroke.dimension()));
         return CommitResult.success(save.detail(), List.of(stroke));
@@ -192,6 +200,7 @@ public class BrushRepository {
         }
         neighborhood = null;
         map.remove(last.id());
+        count(last, -last.segmentCount());
         List<BrushStroke> redo = redoStacks.computeIfAbsent(key(owner, dimension), k -> new ArrayList<>());
         redo.add(last);
         while (redo.size() > BrushLimits.REDO_PER_PLAYER_DIM) {
@@ -216,8 +225,10 @@ public class BrushRepository {
             return fromSaveFailure(save);
         }
         strokes.computeIfAbsent(dimension, k -> new LinkedHashMap<>()).put(stroke.id(), stroke);
+        count(stroke, stroke.segmentCount());
         neighborhood = null;
         redo.remove(redo.size() - 1);
+        if (redo.isEmpty()) redoStacks.remove(key(owner, dimension));
         return CommitResult.success("redone " + stroke.id(), List.of(stroke));
     }
 
@@ -237,9 +248,9 @@ public class BrushRepository {
             }
         }
         if (removed.isEmpty()) {
-            erased.values().removeIf(s -> s.owner().equals(owner) && s.dimension().equals(dimension));
+            boolean erasedCleared = erased.values().removeIf(s -> s.owner().equals(owner) && s.dimension().equals(dimension));
             boolean redoCleared = redoStacks.remove(key(owner, dimension)) != null;
-            return CommitResult.success(redoCleared ? "cleared redo only" : "nothing to clear", List.of());
+            return CommitResult.clearedWithoutStrokes(redoCleared || erasedCleared);
         }
         List<BrushStroke> candidate = new ArrayList<>();
         for (LinkedHashMap<UUID, BrushStroke> m : strokes.values()) {
@@ -256,6 +267,7 @@ public class BrushRepository {
         }
         for (BrushStroke stroke : removed) {
             map.remove(stroke.id());
+            count(stroke, -stroke.segmentCount());
         }
         redoStacks.remove(key(owner, dimension));
         neighborhood = null;
@@ -274,16 +286,9 @@ public class BrushRepository {
             removed.addAll(map.values());
         }
         if (removed.isEmpty()) {
-            erased.values().removeIf(s -> s.dimension().equals(dimension));
-            int[] cleared = {0};
-            redoStacks.keySet().removeIf(undoKey -> {
-                if (undoKey.startsWith(dimension + "|")) {
-                    cleared[0]++;
-                    return true;
-                }
-                return false;
-            });
-            return CommitResult.success(cleared[0] > 0 ? "cleared redo only" : "nothing to clear", List.of());
+            boolean erasedCleared = erased.values().removeIf(s -> s.dimension().equals(dimension));
+            boolean redoCleared = redoStacks.keySet().removeIf(undoKey -> undoKey.startsWith(dimension + "|"));
+            return CommitResult.clearedWithoutStrokes(redoCleared || erasedCleared);
         }
         List<BrushStroke> candidate = new ArrayList<>();
         for (Map.Entry<String, LinkedHashMap<UUID, BrushStroke>> entry : strokes.entrySet()) {
@@ -297,6 +302,7 @@ public class BrushRepository {
             return fromSaveFailure(save);
         }
         strokes.remove(dimension);
+        for (BrushStroke stroke : removed) count(stroke, -stroke.segmentCount());
         redoStacks.keySet().removeIf(undoKey -> undoKey.startsWith(dimension + "|"));
         neighborhood = null;
         erased.values().removeIf(s -> s.dimension().equals(dimension));
@@ -313,16 +319,19 @@ public class BrushRepository {
             removed.addAll(m.values());
         }
         if (removed.isEmpty()) {
+            boolean erasedCleared = !erased.isEmpty();
             erased.clear();
             boolean redoCleared = !redoStacks.isEmpty();
             redoStacks.clear();
-            return CommitResult.success(redoCleared ? "cleared redo only" : "nothing to clear", List.of());
+            return CommitResult.clearedWithoutStrokes(redoCleared || erasedCleared);
         }
         BrushStore.SaveResult save = store.writeCandidate(List.of());
         if (save.status() != BrushStore.SaveStatus.SUCCESS) {
             return fromSaveFailure(save);
         }
         strokes.clear();
+        totalSegments = 0;
+        segmentsByOwner.clear();
         redoStacks.clear();
         neighborhood = null;
         erased.clear();
@@ -402,6 +411,8 @@ public class BrushRepository {
         neighborhood = null;
         erased.clear();
         strokes.clear();
+        totalSegments = 0;
+        segmentsByOwner.clear();
         redoStacks.clear();
     }
 }

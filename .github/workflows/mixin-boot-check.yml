@@ -2,11 +2,17 @@ name: Mixin Boot Check
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_commit:
+        description: Validated source commit for the release
+        required: true
+        type: string
 
 jobs:
   boot:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     strategy:
       fail-fast: false
@@ -15,6 +21,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_commit || github.sha }}
+          persist-credentials: false
 
       - name: Set up JDK 25
         uses: actions/setup-java@v6
@@ -59,7 +68,7 @@ jobs:
               }
           }
           GRADLE
-          timeout 420 ./gradlew "${{ matrix.version }}:runServer" --console=plain \
+          timeout 900 ./gradlew "${{ matrix.version }}:runServer" --console=plain \
             -I "$RUNNER_TEMP/boot-console.gradle" 3>&- > boot.log 2>&1 &
           server_job=$!
           wait_for_log() {

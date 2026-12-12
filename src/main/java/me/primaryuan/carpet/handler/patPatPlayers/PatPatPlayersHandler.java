@@ -31,6 +31,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 摸摸头（patPatPlayers）：右键另一名**真人**玩家的头部，像撸猫一样抚摸——
@@ -76,8 +77,8 @@ public class PatPatPlayersHandler {
     /** 超过该 tick 数未抚摸，连击加速重置回上限 */
     private static final int COMBO_RESET_TICKS = 20;
 
-    /** key=发起者名，value={上次抚摸 tick, 当前冷却}；仅服务器主线程访问 */
-    private static final Map<String, long[]> actorStrokes = new HashMap<>();
+    /** key=发起者 UUID，value={上次抚摸 tick, 当前冷却}；仅服务器主线程访问 */
+    private static final Map<UUID, long[]> actorStrokes = new HashMap<>();
 
     /** 被摸接受偏好存储：随存档走（<存档>/carpet-pry-addition/patnod.json，旧平铺文件自动收编） */
     private static final PatStore STORE = new PatStore();
@@ -128,8 +129,8 @@ public class PatPatPlayersHandler {
         }
     }
 
-    /** 正处于强制蹲脉冲中的目标名（脉冲飞完自清；骑乘/捡起挂塔前据此提前释放） */
-    private static final Set<String> forcedCrouch = new HashSet<>();
+    /** 按玩家实体保存取消句柄，重连后的新实体有独立的蹲下状态。 */
+    private static final Map<Player, Runnable> forcedCrouch = new java.util.IdentityHashMap<>();
 
     /**
      * 头部区域：命中点（实体碰撞箱表面 raycast 交点）距脚底的高度占碰撞箱高度
@@ -162,6 +163,8 @@ public class PatPatPlayersHandler {
     }
 
     public static void onServerClosed() {
+        actorStrokes.clear();
+        forcedCrouch.clear();
         STORE.detach();
     }
 
@@ -196,9 +199,9 @@ public class PatPatPlayersHandler {
         if (!acceptsPat(target)) {
             return;
         }
-        String actorName = player.getName().getString();
+        UUID actorId = player.getUUID();
         long now = level.getGameTime();
-        long[] st = actorStrokes.get(actorName);
+        long[] st = actorStrokes.get(actorId);
         boolean combo = st != null && now - st[0] <= COMBO_RESET_TICKS;
         int cooldown = combo ? (int) st[1] : COOLDOWN_MAX_TICKS;
         if (st != null && now < st[0] + cooldown) {
@@ -210,7 +213,7 @@ public class PatPatPlayersHandler {
             return;
         }
 
-        actorStrokes.put(actorName, new long[]{now,
+        actorStrokes.put(actorId, new long[]{now,
                 combo ? Math.max(COOLDOWN_MIN_TICKS, cooldown - COOLDOWN_STEP_TICKS) : COOLDOWN_MAX_TICKS});
 
         applyPatEffects(player, target, level, hand);
@@ -240,13 +243,13 @@ public class PatPatPlayersHandler {
         // 的乘客，乘客侧触发原版"潜行下车"；其余抚摸效果不受影响
         if (!target.isShiftKeyDown() && !target.isVehicle() && !target.isPassenger()) {
             target.setShiftKeyDown(true);
-            forcedCrouch.add(target.getName().getString());
-            ServerTickScheduler.registerDelayed(CROUCH_HOLD_TICKS,
+            Runnable previous = forcedCrouch.put(target, ServerTickScheduler.registerDelayed(CROUCH_HOLD_TICKS,
                     server -> {
+                        forcedCrouch.remove(target);
                         target.setShiftKeyDown(false);
-                        forcedCrouch.remove(target.getName().getString());
                         return false;
-                    });
+                    }));
+            if (previous != null) previous.run();
         }
 
         if (target instanceof ServerPlayer serverTarget) {
@@ -291,11 +294,12 @@ public class PatPatPlayersHandler {
     /**
      * 提前释放目标身上未结束的强制蹲脉冲（骑乘/捡起挂塔前调用）。
      * 蹲着的玩家被挂进骑乘塔会立即触发原版"乘客潜行下车"——连点抚摸把目标
-     * 长期压在蹲姿时，pickup 会一直失败；挂塔前清一次蹲标志即可（脉冲的
-     * 延迟回调随后再清一次是无害的重复）。
+     * 长期压在蹲姿时，pickup 会一直失败；挂塔前释放并取消旧回调，避免打断后续的手动潜行。
      */
     public static void releaseCrouchPulse(Player target) {
-        if (forcedCrouch.remove(target.getName().getString())) {
+        Runnable cancel = forcedCrouch.remove(target);
+        if (cancel != null) {
+            cancel.run();
             target.setShiftKeyDown(false);
         }
     }

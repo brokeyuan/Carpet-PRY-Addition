@@ -50,24 +50,36 @@ public final class ServerTickScheduler {
      * 注册延迟一次性任务：delayTicks 个 tick 后执行一次并自动注销。
      * delayTicks=0 表示当前 tick 末尾执行。
      */
-    public static synchronized void registerDelayed(int delayTicks, TickTask task) {
-        int[] left = {Math.max(1, delayTicks)};
-        register(server -> {
-            if (--left[0] > 0) {
-                return true;
-            }
-            // 一次性契约：到期执行后强制注销，不透传内部任务的返回值——
-            // 那是"任务自身是否继续"的语义，透传会让包装任务在 left 计负后
-            // 退化为每 tick 重复执行
-            task.tick(server);
+    public static Runnable registerDelayed(int delayTicks, TickTask task) {
+        return register(new DelayedTask(delayTicks, task));
+    }
+
+    private static final class DelayedTask implements TickTask {
+        private int remaining;
+        private final TickTask action;
+
+        DelayedTask(int delayTicks, TickTask action) {
+            remaining = Math.max(1, delayTicks);
+            this.action = action;
+        }
+
+        @Override
+        public boolean tick(MinecraftServer server) {
+            if (--remaining > 0) return true;
+            action.tick(server);
             return false;
-        });
+        }
+    }
+
+    static void clearDelayedTasks() {
+        TASKS.removeIf(task -> task instanceof DelayedTask);
     }
 
     private static void ensureRegistered() {
         if (registered) return;
         registered = true;
         ServerTickEvents.END_SERVER_TICK.register(ServerTickScheduler::runTasks);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> clearDelayedTasks());
     }
 
     /**
@@ -85,6 +97,7 @@ public final class ServerTickScheduler {
         List<TickTask> snapshot = new ArrayList<>(TASKS);
         List<TickTask> dead = null;
         for (TickTask task : snapshot) {
+            if (!TASKS.contains(task)) continue; // 同一轮中可能被前面的任务取消
             boolean keep;
             try {
                 keep = task.tick(server);

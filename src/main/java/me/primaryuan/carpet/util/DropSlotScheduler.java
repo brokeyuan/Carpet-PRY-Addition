@@ -41,11 +41,7 @@ public final class DropSlotScheduler {
         final UUID playerId;
         final int slot;
         final String slotKey;
-        final ScheduleMode mode;
-        final int interval; // for INTERVAL / PERTICK
-        final int min;       // for RANDOMLY
-        final int max;       // for RANDOMLY
-        int ticksUntilNext;
+        final ScheduleMode.Schedule schedule;
         int droppedStacks;
         int droppedItems;
         final CommandSourceStack source;
@@ -56,11 +52,7 @@ public final class DropSlotScheduler {
             this.playerId = player.getUUID();
             this.slot = slot;
             this.slotKey = slotKey;
-            this.mode = mode;
-            this.interval = interval;
-            this.min = min;
-            this.max = max;
-            this.ticksUntilNext = interval; // for INTERVAL/PERTICK/AFTER first delay
+            this.schedule = new ScheduleMode.Schedule(mode, interval, min, max);
             this.source = source;
         }
     }
@@ -166,8 +158,7 @@ public final class DropSlotScheduler {
             return false;
         }
 
-        task.ticksUntilNext--;
-        if (task.ticksUntilNext > 0) return true;
+        if (!task.schedule.due()) return true;
 
         // 到时机，尝试丢一组（背包空时 count == 0，任务保留等待新物品）
         int count = dropOneStack(player, task.slot);
@@ -177,14 +168,7 @@ public final class DropSlotScheduler {
             task.droppedItems += count;
         }
 
-        // 计算下一次 ticksUntilNext（背包空也保留任务，等待新物品）
-        int next = task.mode.nextDelay(task.interval, task.min, task.max, count > 0);
-        if (next < 0) {
-            // AFTER 一次性任务成功执行，结束
-            return false;
-        }
-        task.ticksUntilNext = next;
-        return true;
+        return !task.schedule.finished(count > 0);
     }
 
     /**

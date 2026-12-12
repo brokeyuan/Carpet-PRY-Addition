@@ -7,6 +7,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 //#if MC < 12103
 //$$ import net.minecraft.world.item.ArmorItem;
@@ -73,13 +75,19 @@ public final class PlayerHatHandler {
         //#endif
     }
 
+    /** 背包拖放和右键换帽共用权限。客户端可预测拖放，服务端按玩家权限确认。 */
+    public static boolean canEquipHat(LivingEntity owner) {
+        String rule = CarpetPrimaryuanSettings.playerHat;
+        if (!(owner instanceof Player) || !CarpetPrimaryuanSettings.isEnabled(rule)) return false;
+        return "true".equals(rule) || !(owner instanceof ServerPlayer player)
+                || CommandSupport.allowed(player.createCommandSourceStack(), rule);
+    }
+
     private static boolean eligible(ServerPlayer player, InteractionHand hand) {
-        return CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.playerHat) && hand == InteractionHand.MAIN_HAND
+        return hand == InteractionHand.MAIN_HAND && canEquipHat(player)
                 && player.isAlive() && !player.isSpectator() && !player.isUsingItem()
                 && player.getOffhandItem().isEmpty() && player.canUseSlot(EquipmentSlot.HEAD)
-                && HatUsePolicy.allows(player.getMainHandItem())
-                && ("true".equals(CarpetPrimaryuanSettings.playerHat)
-                    || CommandSupport.allowed(player.createCommandSourceStack(), CarpetPrimaryuanSettings.playerHat));
+                && HatUsePolicy.allows(player.getMainHandItem());
     }
 
     private static boolean aimsAtAir(ServerPlayer player) {

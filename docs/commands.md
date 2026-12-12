@@ -1,7 +1,7 @@
 # 命令文档
 
 > **Mod ID**: carpet-pry-addition  
-> **版本**: 1.3.4
+> **版本**: 1.3.5
 
 ---
 
@@ -308,7 +308,7 @@
 | `continuous` | `dropall continuous` | 每 tick 丢一组，空背包时等待新物品 |
 | `interval` | `dropall interval <ticks>` | 每隔 `<ticks>` tick 丢一组 |
 | `after` | `dropall after <ticks>` | 在 `<ticks>` tick 后丢一组（一次性） |
-| `perTick` | `dropall perTick <times>` | 每秒（20 tick）丢 `<times>` 组 |
+| `perTick` | `dropall perTick <times>` | 每 20 tick 均匀尝试丢出 `<times>` 组，范围 1 至 20 |
 | `randomly` | `dropall randomly <min> <max>` | 在 `[min, max]` tick 区间随机取值作为本次间隔，每次重新随机 |
 | `stop` | `dropall stop` | 停止持续丢出任务 |
 
@@ -382,7 +382,7 @@
 ### 命令语法
 
 - `/player <src> sendto <target>`：建立链接并立即开始转移
-- `/player <src> sendto once|continuous|interval <ticks>|after <ticks>|perTick <times>|randomly <min> <max>`：调整转移频率
+- `/player <src> sendto once|continuous|interval <ticks>|after <ticks>|perTick <times>|randomly <min> <max>`：调整转移频率，`perTick` 每 20 tick 尝试转移 1 至 20 组
 - `/player <src> sendto stop`：停止并移除全部链接
 
 ### 转移行为
@@ -1147,7 +1147,7 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 /playerrecord record pause|resume              # 暂停/继续（冻结共同时间轴）
 /playerrecord record stop | stop               # 结束并保存
 /playerrecord record retry                     # 保存失败后重试
-/playerrecord record leave                     # 普通受邀者主动退出（管理员直接添加者不可退出）
+/playerrecord record leave [任务ID]            # 退出受邀录制，多场时可点选。管理员直接添加者不可退出
 /playerrecord record discard [confirm <任务ID>] # 放弃（二次确认）
 /playerrecord invite accept|deny <任务ID> <令牌>
 /playereplay start [名称] [here] | startid <ID> [here]
@@ -1207,7 +1207,7 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 
 #### 限制
 
-- 单段最长 10 分钟（12000 Tick），最短 30 秒；每人最多 20 段；达到时长自动结束保存。
+- 录制时限可设为 30 秒至 10 分钟（12000 tick），可提前结束。每人最多 20 段，满额后新录像会替换自己未收藏的最早录像。全部收藏时需先取消收藏或删除一段。
 - 多人录像参与者上限 16 人；录像按参与者分段保存，离线空档不写帧。
 - 录像保存在 `<存档>/carpet-pry-addition/replay/recordings/<录像ID>.repry`；收藏在 `favorites/<玩家UUID>-favorites.json`，只保存引用。
 - 停服保存已有内容并结束任务，开服不恢复录制/邀请/假人执行；崩溃只恢复最近自动检查点并标记“异常恢复”。
@@ -1295,6 +1295,7 @@ simple 默认无声，`/timer sound on` 可为当前会话显式开启；up 正�
 - `/magicbrush color <16色英文名>`：固定颜色，不再跟随双手（如 white、red、light_blue）
 - `/magicbrush tool ink|block|item|auto|eraser`：选择纯色、方块纹理、物品特效、旧式取材或橡皮。橡皮指向笔画后显示作者和预览，按换手键擦除。
 - `/magicbrush snap on|off`：开关端点吸附（默认开）。起笔可瞄准 16 格内可见端点，收笔靠近端点即可接合。
+- 抬笔写盘失败时，当前会话保留一笔草稿。用 `/magicbrush draft retry` 重试，或用 `/magicbrush draft discard` 放弃。退出服务器前请先处理草稿。
 - `/magicbrush restore`：恢复本人在当前维度最近擦掉的一笔，保留原作者；也可点击擦除消息中的按钮。
 - `/magicbrush color auto`：取消固定，恢复跟随双手（副手优先）
 - `/magicbrush width <0.03~1.0>`：设置粗细（格，直径）

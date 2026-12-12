@@ -1,7 +1,7 @@
 # Commands Documentation
 
 > **Mod ID**: carpet-pry-addition  
-> **Version**: 1.3.4
+> **Version**: 1.3.5
 
 ---
 
@@ -304,7 +304,7 @@ Adds an independent `dropall` sub-command to Carpet's `/player <name>` command t
 | `continuous` | `dropall continuous` | Drop one stack per tick; wait for new items when empty |
 | `interval` | `dropall interval <ticks>` | Drop one stack every `<ticks>` ticks |
 | `after` | `dropall after <ticks>` | Drop one stack after `<ticks>` ticks (one-shot) |
-| `perTick` | `dropall perTick <times>` | Drop one stack `<times>` times per second (20 ticks) |
+| `perTick` | `dropall perTick <times>` | Try to drop one stack `<times>` times per 20 ticks (1–20) |
 | `randomly` | `dropall randomly <min> <max>` | Use a random value in `[min, max]` ticks as the next interval (re-rolled each time) |
 | `stop` | `dropall stop` | Stop the continuous drop task |
 
@@ -378,7 +378,7 @@ Reuses Carpet's own permission check on the `/player` command (controlled by Car
 ### Command Syntax
 
 - `/player <src> sendto <target>`: create the link and start transferring
-- `/player <src> sendto once|continuous|interval <ticks>|after <ticks>|perTick <times>|randomly <min> <max>`: adjust the pace
+- `/player <src> sendto once|continuous|interval <ticks>|after <ticks>|perTick <times>|randomly <min> <max>`: adjust the pace. `perTick` schedules 1–20 attempts per 20 ticks
 - `/player <src> sendto stop`: stop and remove all links
 
 ### Transfer Behavior
@@ -1146,7 +1146,7 @@ Hand edits must obey these rules. `version` is a decimal integer from 1 to 4, `s
 /playerrecord record pause|resume              # pause/resume shared timeline
 /playerrecord record stop | stop               # stop and save
 /playerrecord record retry                     # retry a failed save
-/playerrecord record leave                     # normal invitee leaves; direct-added players cannot
+/playerrecord record leave [task ID]           # leave an invited recording, or choose from several. Direct additions cannot leave.
 /playerrecord record discard [confirm <task ID>]
 /playerrecord invite accept|deny <task ID> <token>
 /playereplay start [name] [here] | startid <ID> [here]
@@ -1183,7 +1183,7 @@ The shared recording panel links to recording and the recording list. The phanto
 
 #### Limits
 
-- Maximum 10 minutes (12000 ticks), minimum 30 seconds, 20 recordings per player; auto-stop and save at the limit.
+- Set a time limit from 30 seconds to 10 minutes (12000 ticks). You can stop early. At 20 recordings, a new recording replaces your oldest non-favorite. If all are favorites, remove one from favorites or delete a recording first.
 - Up to 16 participants; recordings are stored per participant segment and offline gaps contain no frames.
 - Files: `<world>/carpet-pry-addition/replay/recordings/<recording ID>.repry`; favorites at `favorites/<player UUID>-favorites.json` as references only.
 - Normal shutdown saves and ends tasks; server restart does not resume recording, invites or scripts. A crash recovers only the latest automatic checkpoint and marks it as “recovered (incomplete)”.
@@ -1256,6 +1256,7 @@ Draw 3D strokes. The tip probes up to depth blocks along the crosshair and rests
 - `/magicbrush color <dye name>` — fix the color (no longer follows either hand)
 - `/magicbrush tool ink|block|item|auto|eraser` selects solid ink, block texture, item effects, legacy materials or the eraser. Aim to preview a stroke and its owner, then press the swap-hands key to erase it.
 - `/magicbrush snap on|off` toggles endpoint snapping (on by default). Start at a visible endpoint within 16 blocks or finish near an endpoint to join it.
+- If saving fails, the session retains one draft. Use `/magicbrush draft retry` to save it or `/magicbrush draft discard` to drop it before disconnecting.
 - `/magicbrush restore` restores the last stroke you erased in this dimension with its original owner. The erase message also offers a restore button.
 - `/magicbrush color auto` — unfix and follow both hands again (offhand first)
 - `/magicbrush width <0.03~1.0>` — set stroke width (blocks, diameter)

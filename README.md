@@ -28,7 +28,7 @@
 
 ## 安装
 
-1. 确保服务器已安装 **Fabric Loader >= 0.16.0**
+1. 安装与你的 Minecraft 版本匹配的 Java 和 Fabric Loader。**Minecraft 26.4** 使用 **Java 25**、**Fabric Loader 0.20.1**、**Fabric API 0.169.3+26.4** 和 **Carpet 26.4**。
 2. 安装必需前置：**[Fabric Carpet](https://modrinth.com/mod/carpet)** + **[Fabric API](https://fabricmc.net/)**
 3. 可选前置：[skinrestorer](https://modrinth.com/mod/skinrestorer)（仅假人皮肤功能需要）
 4. 将 mod JAR 文件放入服务器的 `mods/` 文件夹

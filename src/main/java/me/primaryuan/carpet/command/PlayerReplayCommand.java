@@ -114,7 +114,10 @@ public final class PlayerReplayCommand
                     .then(argument("任务ID", StringArgumentType.string())
                                     .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestTaskIds))
                             .executes(ctx -> retryRecordingById(ctx, taskIdString(ctx)))));
-            record.then(literal("leave").executes(PlayerReplayCommand::leaveRecording));
+            record.then(literal("leave").executes(ctx -> leaveRecording(ctx, null))
+                    .then(argument("任务ID", StringArgumentType.string())
+                            .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestLeaveTaskIds))
+                            .executes(ctx -> leaveRecording(ctx, StringArgumentType.getString(ctx, "任务ID")))));
             record.then(literal("discard").executes(ctx -> discardRecording(ctx, false, null))
                     .then(literal("confirm")
                             .then(argument("任务ID", StringArgumentType.string())
@@ -771,7 +774,8 @@ public final class PlayerReplayCommand
         RecordingTask task = ownedTask(player);
         if (task == null || !ReplayRecorder.toggleSelf(task, on))
         {
-            ctx.getSource().sendFailure(Component.literal("当前不能修改录制对象"));
+            ctx.getSource().sendFailure(Component.literal(on && task != null && task.preparing()
+                    ? "录制人数已满，请取消待回复的邀请或重新创建录制" : "当前不能修改录制对象"));
             return 0;
         }
         sendObjectsPanel(player, ctx.getSource().getServer(), task);
@@ -1058,25 +1062,40 @@ public final class PlayerReplayCommand
         return 1;
     }
 
-    private static int leaveRecording(CommandContext<CommandSourceStack> ctx)
+    private static int leaveRecording(CommandContext<CommandSourceStack> ctx, String requestedId)
     {
         ServerPlayer player = player(ctx);
         if (player == null)
         {
             return 0;
         }
-        RecordingTask task = ReplayRecorder.taskForParticipant(player.getStringUUID());
-        if (task == null || task.preparing())
+        List<RecordingTask> tasks = ReplayRecorder.leaveableTasks(player.getStringUUID());
+        if (requestedId != null)
         {
-            ctx.getSource().sendFailure(Component.literal("当前没有可退出的录制"));
+            tasks.removeIf(candidate -> !candidate.id().toString().equalsIgnoreCase(requestedId));
+        }
+        if (tasks.isEmpty())
+        {
+            ctx.getSource().sendFailure(Component.literal("没有可退出的受邀录制，管理员直接添加的参与者不能主动退出"));
             return 0;
         }
+        if (tasks.size() > 1)
+        {
+            player.sendSystemMessage(Component.literal("请选择要退出的录制"));
+            for (RecordingTask candidate : tasks)
+            {
+                player.sendSystemMessage(ReplayUi.button(candidate.ownerName() + " · " + candidate.name(),
+                        "/playerrecord record leave " + candidate.id(), "退出这份录制", ChatFormatting.RED));
+            }
+            return 0;
+        }
+        RecordingTask task = tasks.getFirst();
         if (!task.leave(player))
         {
             ctx.getSource().sendFailure(Component.literal("管理员直接添加的参与者不能主动退出"));
             return 0;
         }
-        player.sendSystemMessage(ReplayUi.text("已退出录制；此前已录内容保留，重连不会自动续录",
+        player.sendSystemMessage(ReplayUi.text("已退出 " + task.name() + "，此前已录内容保留，重连不会自动续录",
                 ChatFormatting.YELLOW));
         ReplayRecorder.notifyOwner(ctx.getSource().getServer(), task,
                 player.getName().getString() + " 已退出录制");
@@ -1362,6 +1381,24 @@ public final class PlayerReplayCommand
                                                                 SuggestionsBuilder builder)
     {
         return suggestRecordingIds(ctx, builder);
+    }
+
+    private static CompletableFuture<Suggestions> suggestLeaveTaskIds(CommandContext<CommandSourceStack> ctx,
+                                                                      SuggestionsBuilder builder)
+    {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player != null)
+        {
+            for (RecordingTask task : ReplayRecorder.leaveableTasks(player.getStringUUID()))
+            {
+                String id = task.id().toString();
+                if (id.startsWith(builder.getRemainingLowerCase()))
+                {
+                    builder.suggest(id, Component.literal(task.ownerName() + " · " + task.name()));
+                }
+            }
+        }
+        return builder.buildFuture();
     }
 
     static CompletableFuture<Suggestions> suggestTaskIds(CommandContext<CommandSourceStack> ctx,

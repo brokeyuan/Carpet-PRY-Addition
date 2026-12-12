@@ -204,6 +204,33 @@ public final class BrushSession {
     /** 最近一次笔尖定位是否贴墙（动作栏提示用） */
     private boolean tipOnWall;
 
+    private BrushStroke failedDraft;
+
+    public boolean hasDraft() {
+        return failedDraft != null;
+    }
+
+    public boolean resolveDraft(boolean retry) {
+        if (failedDraft == null) {
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.draft.empty"));
+            return false;
+        }
+        if (retry) {
+            var result = repository.commit(failedDraft);
+            if (!result.ok()) {
+                player.message(ServerI18n.tr(result.failed(BrushRepository.Failure.IO_FAILURE)
+                        ? "carpetprimaryuan.magicbrush.draft.pending" : messageKey(result.failure())));
+                return false;
+            }
+            host.ensureStroke(failedDraft, 0);
+            player.actionBar(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.saved", failedDraft.segmentCount()));
+        } else {
+            player.actionBar(ServerI18n.tr("carpetprimaryuan.magicbrush.draft.discarded"));
+        }
+        failedDraft = null;
+        return true;
+    }
+
     private UUID currentStrokeId;
     private final List<Vec3> currentPoints = new ArrayList<>();
     /** 本笔贴面法线（朝玩家一侧）；null = 空中笔画。同一笔只在同一贴面区域 */
@@ -316,6 +343,10 @@ public final class BrushSession {
     }
 
     private boolean startPen(boolean userAction) {
+        if (hasDraft()) {
+            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.draft.pending"));
+            return false;
+        }
         if (tool == Tool.ERASER) return false;
         if (state == PenState.DRAWING) {
             return true;
@@ -497,6 +528,7 @@ public final class BrushSession {
 
     /** 管理员清画联动：取消交接、丢弃进行中的笔迹与待登记的已提交笔画（不提交、不提示） */
     public void discardActiveStroke() {
+        failedDraft = null;
         for (TailRef tail : tails) {
             host.removeTail(tail.strokeId);
         }
@@ -609,7 +641,7 @@ public final class BrushSession {
         // 跨面：旧尾段由新笔接手，旧笔立即显示（延后等待会留下空档）
         FinishResult result = finishStroke(true, false, 0);
         if (result == FinishResult.FAILED) {
-            player.message(ServerI18n.tr("carpetprimaryuan.magicbrush.stroke.save_failed"));
+            player.message(ServerI18n.tr(hasDraft() ? "carpetprimaryuan.magicbrush.draft.pending" : "carpetprimaryuan.magicbrush.stroke.save_failed"));
             return false;
         }
         if (!startPen(false)) {
@@ -1059,6 +1091,7 @@ public final class BrushSession {
             }
             return FinishResult.COMMITTED;
         }
+        if (result.failed(BrushRepository.Failure.IO_FAILURE)) failedDraft = stroke;
         // 保存失败：预览回收，已保存画作不变
         lastTail = null;
         liveHoldTicks = 0;
@@ -1068,7 +1101,7 @@ public final class BrushSession {
         LOGGER.warn("magicbrush commit failed owner={} stroke={} failure={} detail={}",
                 player.uuid(), currentStrokeId, result.failure(), result.detail());
         if (!silent) {
-            player.message(ServerI18n.tr(messageKey(result.failure())));
+            player.message(ServerI18n.tr(hasDraft() ? "carpetprimaryuan.magicbrush.draft.pending" : messageKey(result.failure())));
         }
         return FinishResult.FAILED;
     }

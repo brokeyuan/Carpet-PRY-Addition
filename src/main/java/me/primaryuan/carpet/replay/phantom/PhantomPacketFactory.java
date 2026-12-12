@@ -2,11 +2,13 @@ package me.primaryuan.carpet.replay.phantom;
 
 import me.primaryuan.carpet.mixins.rule.playerReplay.AnimateAccessor;
 import me.primaryuan.carpet.mixins.rule.playerReplay.RotateHeadAccessor;
-import me.primaryuan.carpet.mixins.rule.playerReplay.TeleportEntityAccessors;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
-import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
+//#if MC < 12103
+//$$ import me.primaryuan.carpet.mixins.rule.playerReplay.TeleportEntityAccessors;
+//$$ import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
+//#endif
 import sun.misc.Unsafe;
 
 /**
@@ -81,34 +83,36 @@ public final class PhantomPacketFactory
         }
     }
 
-    /**
-     * 1.21~1.21.1 全量位置包（id/x/y/z/yRot/xRot/onGround）：同 Unsafe 路线。
-     * 该线公开构造器首指令 Entity.getId() 解引用，无法 null 构造（R4-F2）。
-     */
-    public static Packet<?> teleport121(int entityId, double x, double y, double z,
-                                        float yaw, float pitch)
-    {
-        if (UNSAFE == null)
-        {
-            return null;
-        }
-        try
-        {
-            ClientboundTeleportEntityPacket packet = (ClientboundTeleportEntityPacket)
-                    UNSAFE.allocateInstance(ClientboundTeleportEntityPacket.class);
-            TeleportEntityAccessors acc = (TeleportEntityAccessors) (Object) packet;
-            acc.pry$setId(entityId);
-            acc.pry$setX(x);
-            acc.pry$setY(y);
-            acc.pry$setZ(z);
-            acc.pry$setYRot((byte) (int) (yaw * 256f / 360f));
-            acc.pry$setXRot((byte) (int) (pitch * 256f / 360f));
-            acc.pry$setOnGround(false);
-            return packet;
-        }
-        catch (Exception e)
-        {
-            return null;
-        }
-    }
+    //#if MC < 12103
+    //$$ /**
+    //$$  * 1.21~1.21.1 全量位置包（id/x/y/z/yRot/xRot/onGround）：同 Unsafe 路线。
+    //$$  * 该线公开构造器首指令 Entity.getId() 解引用，无法 null 构造（R4-F2）。
+    //$$  */
+    //$$ public static Packet<?> teleport121(int entityId, double x, double y, double z,
+    //$$                                     float yaw, float pitch)
+    //$$ {
+    //$$     if (UNSAFE == null)
+    //$$     {
+    //$$         return null;
+    //$$     }
+    //$$     try
+    //$$     {
+    //$$         ClientboundTeleportEntityPacket packet = (ClientboundTeleportEntityPacket)
+    //$$                 UNSAFE.allocateInstance(ClientboundTeleportEntityPacket.class);
+    //$$         TeleportEntityAccessors acc = (TeleportEntityAccessors) (Object) packet;
+    //$$         acc.pry$setId(entityId);
+    //$$         acc.pry$setX(x);
+    //$$         acc.pry$setY(y);
+    //$$         acc.pry$setZ(z);
+    //$$         acc.pry$setYRot((byte) (int) (yaw * 256f / 360f));
+    //$$         acc.pry$setXRot((byte) (int) (pitch * 256f / 360f));
+    //$$         acc.pry$setOnGround(false);
+    //$$         return packet;
+    //$$     }
+    //$$     catch (Exception e)
+    //$$     {
+    //$$         return null;
+    //$$     }
+    //$$ }
+    //#endif
 }

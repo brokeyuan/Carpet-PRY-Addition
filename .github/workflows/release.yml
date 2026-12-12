@@ -91,11 +91,18 @@ jobs:
       target_subproject: ${{ inputs.target_subproject || '' }}
       release: true
 
+  boot:
+    needs: source
+    uses: ./.github/workflows/mixin-boot-check.yml
+    with:
+      source_commit: ${{ needs.source.outputs.commit }}
+
   release:
     needs:
       - source
       - matrix_prep
       - build
+      - boot
     runs-on: ubuntu-latest
 
     permissions:

@@ -143,6 +143,37 @@ class RecordingRosterTest {
     }
 
     @Test
+    void ownerCannotRejoinFullRosterUntilInvitationIsReleased() {
+        RecordingRoster r = roster();
+        r.removeSelf();
+        for (int i = 0; i < 16; i++) {
+            assertEquals(RecordingRoster.InviteResult.OK, r.invite("u" + i, "P" + i, false));
+        }
+        assertFalse(r.addSelf());
+        assertFalse(r.selfSelected());
+        r.deny("u0", r.get("u0").token);
+        assertTrue(r.addSelf());
+        assertEquals(16, r.entries().size());
+    }
+
+    @Test
+    void cancelledReinviteStillReservesExistingTrack() {
+        RecordingRoster r = roster();
+        r.start();
+        r.invite("guest", "Guest", false);
+        r.accept("guest", r.get("guest").token, true);
+        r.leave("guest");
+        r.invite("guest", "Guest", false);
+        r.cancelInvite("guest");
+        assertEquals(RecordingRoster.State.LEFT, r.get("guest").state);
+        r.invite("guest", "Guest", false);
+        r.deny("guest", r.get("guest").token);
+        for (int i = 0; i < 14; i++) r.invite("u" + i, "P" + i, true);
+        assertEquals(RecordingRoster.InviteResult.NO_SLOT, r.invite("extra", "Extra", true));
+        assertEquals(RecordingRoster.InviteResult.OK, r.invite("guest", "Guest", false));
+    }
+
+    @Test
     void maxParticipantsEnforced() {
         RecordingRoster r = roster();
         for (int i = 0; i < me.primaryuan.carpet.replay.common.ReplayLimits.MAX_PARTICIPANTS - 1; i++) {

@@ -176,11 +176,7 @@ public final class FakeGameBoundary {
     public static void sendTo(ServerPlayer player, ParticleOptions particle,
                               double x, double y, double z, int count,
                               double dx, double dy, double dz, double speed) {
-        //#if MC >= 12104
-        ((net.minecraft.server.level.ServerLevel) player.level()).sendParticles(player, particle, true, true, x, y, z, count, dx, dy, dz, speed);
-        //#else
-        //$$ ((net.minecraft.server.level.ServerLevel) player.level()).sendParticles(player, particle, true, x, y, z, count, dx, dy, dz, speed);
-        //#endif
+        me.primaryuan.carpet.util.PlayerParticles.sendTo(player, particle, x, y, z, count, dx, dy, dz, speed);
     }
 
     private static double clamp(double value, double min, double max) {

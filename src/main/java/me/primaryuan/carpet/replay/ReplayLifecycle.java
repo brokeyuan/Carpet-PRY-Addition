@@ -95,7 +95,7 @@ public final class ReplayLifecycle
             var server = me.primaryuan.carpet.CarpetPrimaryuanServer.currentServer();
             if (server != null)
             {
-                ReplayRecorder.shutdownAndSave(server);
+                ReplayRecorder.finishAfterRuleDisable(server);
             }
         }
     }

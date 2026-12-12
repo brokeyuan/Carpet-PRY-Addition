@@ -92,9 +92,9 @@ public final class FakeGameResults extends PryJsonStore {
         for (UUID id : session.participants()) {
             Entry entry = board.computeIfAbsent(id, ignored -> new Entry());
             entry.name = session.nameOf(id);
-            entry.plays++;
+            entry.plays = safeAdd(entry.plays, 1);
             if (winSet.contains(id)) {
-                entry.wins++;
+                entry.wins = safeAdd(entry.wins, 1);
                 if (session.metric() == GameType.Metric.TIME && session.resultTicks() > 0) {
                     int ticks = session.resultTicks();
                     entry.bestTimeTicks = entry.bestTimeTicks <= 0
@@ -102,10 +102,10 @@ public final class FakeGameResults extends PryJsonStore {
                 }
             }
             if (session.finalDraw()) {
-                entry.draws++;
+                entry.draws = safeAdd(entry.draws, 1);
             }
             if (abandoned.contains(id)) {
-                entry.abandons++;
+                entry.abandons = safeAdd(entry.abandons, 1);
             }
             int score = session.finalScore(id);
             entry.best = Math.max(entry.best, score);
@@ -193,14 +193,13 @@ public final class FakeGameResults extends PryJsonStore {
                             JsonObject object = entry.getValue().getAsJsonObject();
                             Entry record = new Entry();
                             record.name = object.has("name") ? object.get("name").getAsString() : "";
-                            record.plays = object.has("plays") ? object.get("plays").getAsInt() : 0;
-                            record.wins = object.has("wins") ? object.get("wins").getAsInt() : 0;
-                            record.draws = object.has("draws") ? object.get("draws").getAsInt() : 0;
-                            record.abandons = object.has("abandons") ? object.get("abandons").getAsInt() : 0;
-                            record.best = object.has("best") ? object.get("best").getAsInt() : 0;
-                            record.total = object.has("total") ? object.get("total").getAsInt() : 0;
-                            record.bestTimeTicks = object.has("bestTimeTicks")
-                                    ? object.get("bestTimeTicks").getAsInt() : 0;
+                            record.plays = counter(object, "plays");
+                            record.wins = counter(object, "wins");
+                            record.draws = counter(object, "draws");
+                            record.abandons = counter(object, "abandons");
+                            record.best = counter(object, "best");
+                            record.total = counter(object, "total");
+                            record.bestTimeTicks = counter(object, "bestTimeTicks");
                             board.put(id, record);
                         } catch (RuntimeException invalidEntry) {
                             requireBackupBeforeSave("games/" + gameEntry.getKey() + "/entries/" + entry.getKey());
@@ -212,6 +211,21 @@ public final class FakeGameResults extends PryJsonStore {
         }
         games.clear();
         games.putAll(parsed);
+    }
+
+    private static int counter(JsonObject object, String key) {
+        JsonElement element = object.get(key);
+        if (element == null) {
+            return 0;
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("counter " + key + " is not numeric");
+        }
+        int value = element.getAsBigDecimal().intValueExact();
+        if (value < 0) {
+            throw new IllegalArgumentException("counter " + key + " is negative");
+        }
+        return value;
     }
 
     @Override

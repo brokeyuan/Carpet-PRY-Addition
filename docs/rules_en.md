@@ -1,6 +1,6 @@
 # Carpet Pry Addition Rules Documentation
 
-> Mod ID: `carpet-pry-addition` | Version: `1.3.4`
+> Mod ID: `carpet-pry-addition` | Version: `1.3.5`
 >
 > Total: **41 main rules** (`whoCalledMeSound` / `whoCalledMeHighlight` are companion rules)
 >

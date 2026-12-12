@@ -95,9 +95,18 @@ public record ServerBrushPlayer(ServerPlayer player) implements BrushPlayerView 
     }
 
     @Override
+    public boolean canEraseOthers() {
+        return me.primaryuan.carpet.command.CommandSupport.isAdmin(player.createCommandSourceStack());
+    }
+
+    @Override
     public void preview(BrushStroke stroke, Vec3 point, boolean erasing) {
         particle(point);
         if (!erasing) return;
+        if (!stroke.owner().equals(uuid()) && !canEraseOthers()) {
+            actionBar(me.primaryuan.carpet.i18n.ServerI18n.tr("carpetprimaryuan.magicbrush.erase.denied"));
+            return;
+        }
         int segments = stroke.segmentCount();
         for (int i = 0; i <= Math.min(segments, 12); i++) {
             particle(stroke.points().get(i * segments / Math.min(segments, 12)));
@@ -115,7 +124,7 @@ public record ServerBrushPlayer(ServerPlayer player) implements BrushPlayerView 
     }
 
     private void particle(Vec3 point) {
-        me.primaryuan.carpet.handler.fakegames.FakeGameBoundary.sendTo(player,
+        me.primaryuan.carpet.util.PlayerParticles.sendTo(player,
                 net.minecraft.core.particles.ParticleTypes.END_ROD,
                 point.x, point.y, point.z, 1, 0, 0, 0, 0);
     }

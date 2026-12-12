@@ -1,6 +1,6 @@
 # Carpet Pry Addition 规则文档
 
-> Mod ID: `carpet-pry-addition` | 版本: `1.3.4`
+> Mod ID: `carpet-pry-addition` | 版本: `1.3.5`
 >
 > 共 **41 条**主规则（`whoCalledMeSound` / `whoCalledMeHighlight` 为配套规则）
 >

@@ -85,6 +85,23 @@ class ReplayCodecTest {
     }
 
     @Test
+    void encoderRejectsCountsBeyondReaderLimits() {
+        ReplayData data = sampleMulti();
+        input(data).segmentStarts.addAll(java.util.Collections.nCopies(257, 1));
+        assertThrows(IllegalStateException.class, () -> ReplayCodec.encode(data));
+        input(data).segmentStarts.clear();
+        data.diagnostics.captureLimitations.addAll(java.util.Collections.nCopies(4096, "x"));
+        assertThrows(IllegalStateException.class, () -> ReplayCodec.encode(data));
+    }
+
+    @Test
+    void encoderRejectsOversizedInflatedPayload() {
+        ReplayData data = sampleMulti();
+        data.diagnostics.captureLimitations.addAll(java.util.Collections.nCopies(1024, "x".repeat(16384)));
+        assertThrows(IllegalStateException.class, () -> ReplayCodec.encode(data));
+    }
+
+    @Test
     void gzipBombGuarded() throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         GZIPOutputStream gos = new GZIPOutputStream(bos);

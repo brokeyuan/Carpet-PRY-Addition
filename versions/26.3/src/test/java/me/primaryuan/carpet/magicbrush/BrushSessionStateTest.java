@@ -1192,6 +1192,68 @@ class BrushSessionStateTest {
         assertTrue(active <= 2, "活动尾段数量必须有界，实际 " + active);
     }
 
+    @Test
+    void failedDraftCanBeRetriedExactlyOnceAndReloaded() {
+        Path file = tempDir.resolve("retry.json");
+        var io = new FailIO() {
+            boolean full = true;
+            @Override public void write(Path target, byte[] data) throws IOException {
+                if (full) {
+                    full = false;
+                    throw new IOException("disk full");
+                }
+                java.nio.file.Files.write(target, data);
+            }
+            @Override public void atomicMove(Path from, Path to) throws IOException {
+                java.nio.file.Files.move(from, to);
+            }
+        };
+        var repository = new BrushRepository(new BrushStore(file, io));
+        var session = new BrushSession(player, player.dim, repository, host);
+        assertTrue(session.startPen());
+        session.tick();
+        player.view = new Vec3(0.3, 0, 1).normalize();
+        session.tick();
+        assertFalse(session.endPen());
+        assertTrue(session.hasDraft());
+        assertFalse(session.startPen());
+        assertEquals(0, repository.totalSegments());
+        assertTrue(session.resolveDraft(true));
+        assertFalse(session.resolveDraft(true));
+        var reloaded = new BrushRepository(new BrushStore(file, BrushStore.realIO(file)));
+        reloaded.load();
+        assertEquals(1, reloaded.strokesIn(player.dim).size());
+        assertEquals(repository.totalSegments(), reloaded.savedSegments(player.id, player.dim));
+        assertEquals(repository.strokesIn(player.dim).get(0).id(), reloaded.strokesIn(player.dim).get(0).id());
+    }
+
+    @Test
+    void pickUsesCrosshairForJoiningAndOwnershipForErasing() {
+        var near = new BrushStroke(UUID.randomUUID(), player.id, player.dim, 1, "ink:red", 0.08f,
+                List.of(new Vec3(0.06, 64, 3), new Vec3(1, 64, 3)));
+        var far = new BrushStroke(UUID.randomUUID(), UUID.randomUUID(), player.dim, 1, "ink:red", 0.08f,
+                List.of(new Vec3(0, 64, 7), new Vec3(1, 64, 7)));
+        assertTrue(repo.commit(near).ok());
+        assertTrue(repo.commit(far).ok());
+        assertSame(far, BrushTarget.pick(repo, player, true).stroke());
+        assertSame(near, BrushTarget.pick(repo, player, false).stroke());
+        player.wallPoint = new Vec3(0, 64, 4);
+        player.wallHit = (eye, end) -> end.z > 4;
+        assertSame(near, BrushTarget.pick(repo, player, true).stroke());
+    }
+
+    @Test
+    void nearlyCoincidentEndpointsPreferTheVisibleFrontEndpoint() {
+        Vec3 front = new Vec3(0, 101.62, 6);
+        Vec3 back = front.add(-3, 0, 0);
+        var stroke = new BrushStroke(UUID.randomUUID(), player.id, player.dim, 1, "ink:lime", 0.15f,
+                List.of(back, front));
+        assertTrue(repo.commit(stroke).ok());
+        player.eye = new Vec3(8, 101.62000000476837, 6);
+        player.view = new Vec3(-1, 0, 0);
+        assertEquals(front, BrushTarget.pick(repo, player, true).point());
+    }
+
     private static class FailIO implements BrushStore.IO {
         @Override public boolean exists() { return false; }
         @Override public long size() { return 0; }
@@ -1199,7 +1261,7 @@ class BrushSessionStateTest {
         @Override public void write(Path target, byte[] data) throws IOException {
             throw new IOException("disk full");
         }
-        @Override public void atomicMove(Path from, Path to) {}
+        @Override public void atomicMove(Path from, Path to) throws IOException {}
     }
 
     /** 多段快照越界回归：单 tick 移动多步时，渲染器读取端点不越界 */
