@@ -5,7 +5,6 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
-import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.brain.BrainManager;
 import me.primaryuan.carpet.i18n.ServerI18n;
 import me.primaryuan.carpet.replay.common.ReplayData;
@@ -89,7 +88,7 @@ public final class PlayerScriptCommand
             return builder.buildFuture();
         }
         ReplayData data = ReplayStorage.load(ctx.getSource().getServer(),
-                PlayerReplayCommand.recordingId(ctx));
+                ReplayArguments.recordingId(ctx));
         if (data == null || !ReplayPermissions.canView(data.metadata.access, data.metadata.ownerUuid,
                 player.getStringUUID(), ReplayPermissions.isAdmin(player)))
         {
@@ -162,13 +161,13 @@ public final class PlayerScriptCommand
         {
             var setup = literal("setup")
                     .then(argument("录像ID", StringArgumentType.string())
-                            .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
-                            .executes(ctx -> setupPanel(ctx, PlayerReplayCommand.recordingId(ctx)))
+                            .suggests(CommandSupport.suggestion(ReplayArguments::suggestRecordingIds))
+                            .executes(ctx -> setupPanel(ctx, ReplayArguments.recordingId(ctx)))
                             .then(literal("participant")
                                     .then(argument("参与者UUID", StringArgumentType.string())
                                             .suggests(CommandSupport.suggestion(PlayerScriptCommand::suggestParticipants))
                                             .executes(ctx -> setupParticipant(ctx,
-                                                    PlayerReplayCommand.recordingId(ctx),
+                                                    ReplayArguments.recordingId(ctx),
                                                     StringArgumentType.getString(ctx, "参与者UUID")))))
                             .then(literal("bot")
                                     .then(argument("假人名", StringArgumentType.string())
@@ -187,11 +186,11 @@ public final class PlayerScriptCommand
                                     .then(literal("reset").executes(ctx -> setupMode(ctx, true)))
                                     .then(literal("continue").executes(ctx -> setupMode(ctx, false)))));
             dispatcher.register(literal("playerscript")
-                    .requires(CommandSupport.requirement(PlayerScriptCommand::canUse))
+                    .requires(CommandSupport.requirement(ReplayCommandAccess::canScript))
                     .executes(PlayerScriptCommand::mainPanel)
                     .then(literal("panel").executes(PlayerScriptCommand::mainPanel))
                     .then(literal("record")
-                            .requires(CommandSupport.requirement(PlayerReplayCommand::canUse))
+                            .requires(CommandSupport.requirement(ReplayCommandAccess::canRecord))
                             .executes(ctx -> record(ctx, null))
                             .then(argument("名称", StringArgumentType.string())
                                     .executes(ctx -> record(ctx, StringArgumentType.getString(ctx, "名称"))))
@@ -199,7 +198,7 @@ public final class PlayerScriptCommand
                     .then(setup)
                     .then(literal("run")
                             .then(argument("录像ID", StringArgumentType.string())
-                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingIds))
+                                    .suggests(CommandSupport.suggestion(ReplayArguments::suggestRecordingIds))
                                     .executes(ctx -> runById(ctx, false))
                                     //#if MC >= 12103
                                     // 现代版本输入完整，无需 force
@@ -208,7 +207,7 @@ public final class PlayerScriptCommand
                                     //#endif
                             )
                             .then(argument("名称", StringArgumentType.string())
-                                    .suggests(CommandSupport.suggestion(PlayerReplayCommand::suggestRecordingNames))
+                                    .suggests(CommandSupport.suggestion(ReplayArguments::suggestRecordingIds))
                                     .then(literal("as")
                                             .then(argument("假人", StringArgumentType.string())
                                                     .suggests(CommandSupport.suggestion(PlayerScriptCommand::suggestFakePlayers))
@@ -256,25 +255,6 @@ public final class PlayerScriptCommand
                         }));
     }
 
-    private static ServerPlayer player(CommandContext<CommandSourceStack> ctx)
-    {
-        try
-        {
-            return ctx.getSource().getPlayerOrException();
-        }
-        catch (Exception e)
-        {
-            ctx.getSource().sendFailure(Component.literal("仅玩家可用"));
-            return null;
-        }
-    }
-
-    private static String fmtDuration(int ticks)
-    {
-        int s = ticks / 20;
-        return String.format("%02d:%02d", s / 60, s % 60);
-    }
-
     private static Setup setup(ServerPlayer player, String recordingId)
     {
         String participant = SELECTED.getOrDefault(new SelectKey(player.getUUID(), recordingId), "");
@@ -294,13 +274,9 @@ public final class PlayerScriptCommand
 
     // ==================== 主面板 ====================
 
-    static boolean canUse(CommandSourceStack source) {
-        return CommandSupport.allowed(source, CarpetPrimaryuanSettings.fakePlayerScript);
-    }
-
     private static int mainPanel(CommandContext<CommandSourceStack> ctx)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -318,7 +294,7 @@ public final class PlayerScriptCommand
         player.sendSystemMessage(ReplayUi.text("假人脚本", ChatFormatting.BOLD));
         player.sendSystemMessage(ReplayUi.button("运行中的脚本(" + ScriptScheduler.activeCount() + ")",
                 "/playerscript scripts", null, ChatFormatting.AQUA));
-        if (!PlayerReplayCommand.canUse(player.createCommandSourceStack()))
+        if (!ReplayCommandAccess.canRecord(player.createCommandSourceStack()))
         {
             return;
         }
@@ -331,12 +307,12 @@ public final class PlayerScriptCommand
         }
         else if (task.preparing())
         {
-            PlayerReplayCommand.sendPreparePanel(player, task);
+            RecordingPanel.sendPreparePanel(player, task);
         }
         else
         {
             player.sendSystemMessage(ReplayUi.line("录制：", task.name(), " · ",
-                    ReplayUi.gray(fmtDuration(task.tick()))));
+                    ReplayUi.gray(ReplayUi.fmtDuration(task.tick()))));
             player.sendSystemMessage(ReplayUi.line(
                     ReplayUi.button("结束并保存", "/playerrecord record stop", null, ChatFormatting.GREEN)));
         }
@@ -346,7 +322,7 @@ public final class PlayerScriptCommand
 
     private static int record(CommandContext<CommandSourceStack> ctx, String name)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -373,13 +349,13 @@ public final class PlayerScriptCommand
         {
             task = ReplayRecorder.prepare(player, generated);
         }
-        PlayerReplayCommand.sendPreparePanel(player, task);
+        RecordingPanel.sendPreparePanel(player, task);
         return 1;
     }
 
     private static int recordStop(CommandContext<CommandSourceStack> ctx)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -418,7 +394,7 @@ public final class PlayerScriptCommand
 
     private static int setupPanel(CommandContext<CommandSourceStack> ctx, String recordingId)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -445,7 +421,7 @@ public final class PlayerScriptCommand
 
     private static int setupParticipant(CommandContext<CommandSourceStack> ctx, String recordingId, String participantUuid)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -476,7 +452,7 @@ public final class PlayerScriptCommand
                 ticks += Math.max(0, seg.duration());
             }
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.text(p.name, ChatFormatting.WHITE), ReplayUi.gray(" · " + fmtDuration(ticks)), " ",
+                    ReplayUi.text(p.name, ChatFormatting.WHITE), ReplayUi.gray(" · " + ReplayUi.fmtDuration(ticks)), " ",
                     ReplayUi.button(text("select"), "/playerscript setup " + recordingId + " participant " + p.uuid,
                             null, ChatFormatting.GREEN)));
         }
@@ -549,7 +525,7 @@ public final class PlayerScriptCommand
     {
         String setup = "/playerscript setup " + recordingId;
         player.sendSystemMessage(ReplayUi.text(text("title"), ChatFormatting.BOLD)
-                .append(ReplayUi.gray(" · " + name + " · " + fmtDuration(capturedTicks))));
+                .append(ReplayUi.gray(" · " + name + " · " + ReplayUi.fmtDuration(capturedTicks))));
         player.sendSystemMessage(ReplayUi.line(text("participant"), " · ", participant.name, " ",
                 multi ? ReplayUi.button(text("swap"), setup, null, ChatFormatting.YELLOW) : ReplayUi.gray("")));
         player.sendSystemMessage(ReplayUi.line(text("bot"), " · ", s.bot, " ",
@@ -574,7 +550,7 @@ public final class PlayerScriptCommand
 
     private static int setupBot(CommandContext<CommandSourceStack> ctx)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -585,7 +561,7 @@ public final class PlayerScriptCommand
             ctx.getSource().sendFailure(Component.literal(text("bot_format")));
             return 0;
         }
-        String id = PlayerReplayCommand.recordingId(ctx);
+        String id = ReplayArguments.recordingId(ctx);
         Setup s = setup(player, id);
         s.bot = bot;
         s.botSetByUser = true;
@@ -594,12 +570,12 @@ public final class PlayerScriptCommand
 
     private static int setupCount(CommandContext<CommandSourceStack> ctx)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
         }
-        String id = PlayerReplayCommand.recordingId(ctx);
+        String id = ReplayArguments.recordingId(ctx);
         Setup s = setup(player, id);
         s.count = IntegerArgumentType.getInteger(ctx, "次数");
         s.infinite = false;
@@ -608,12 +584,12 @@ public final class PlayerScriptCommand
 
     private static int setupInf(CommandContext<CommandSourceStack> ctx)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
         }
-        String id = PlayerReplayCommand.recordingId(ctx);
+        String id = ReplayArguments.recordingId(ctx);
         Setup s = setup(player, id);
         s.infinite = true;
         return renderSetup(player, ctx.getSource().getServer(), id) ? 1 : 0;
@@ -621,12 +597,12 @@ public final class PlayerScriptCommand
 
     private static int setupMode(CommandContext<CommandSourceStack> ctx, boolean roundReset)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
         }
-        String id = PlayerReplayCommand.recordingId(ctx);
+        String id = ReplayArguments.recordingId(ctx);
         Setup s = setup(player, id);
         s.roundReset = roundReset;
         return renderSetup(player, ctx.getSource().getServer(), id) ? 1 : 0;
@@ -636,7 +612,7 @@ public final class PlayerScriptCommand
 
     private static int runById(CommandContext<CommandSourceStack> ctx, boolean forceLegacy)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -663,7 +639,7 @@ public final class PlayerScriptCommand
             ctx.getSource().sendFailure(Component.literal("服务器玩家数量已达上限，无法召唤假人"));
             return 0;
         }
-        String id = PlayerReplayCommand.recordingId(ctx);
+        String id = ReplayArguments.recordingId(ctx);
         ReplayData source = loadAccessible(ctx, player, id);
         if (source == null)
         {
@@ -737,7 +713,7 @@ public final class PlayerScriptCommand
     private static int runExternal(CommandContext<CommandSourceStack> ctx, String name, String botName,
                                    boolean forceLegacy)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -769,7 +745,7 @@ public final class PlayerScriptCommand
             return 0;
         }
         MinecraftServer server = ctx.getSource().getServer();
-        var entry = PlayerReplayCommand.resolveEntry(server, player, name);
+        var entry = ReplayArguments.resolveEntry(server, player, name);
         if (entry == null)
         {
             ctx.getSource().sendFailure(Component.literal("找不到唯一可用的录像，请从补全中选择录像 ID: " + name));
@@ -814,7 +790,7 @@ public final class PlayerScriptCommand
 
     private static int scriptsPanel(CommandContext<CommandSourceStack> ctx)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -833,7 +809,7 @@ public final class PlayerScriptCommand
             player.sendSystemMessage(ReplayUi.line(
                     ReplayUi.text(s.fakeName() + " · " + s.scriptName(), ChatFormatting.WHITE)));
             player.sendSystemMessage(ReplayUi.line(
-                    ReplayUi.gray(loops + " · " + fmtDuration(s.playTick()) + " / " + fmtDuration(s.totalTicks())
+                    ReplayUi.gray(loops + " · " + ReplayUi.fmtDuration(s.playTick()) + " / " + ReplayUi.fmtDuration(s.totalTicks())
                             + " · " + (s.state() == CarpetScriptSession.State.PAUSED ? "已暂停" : "运行中"))));
             boolean canControl = ReplayPermissions.canManage(s.ownerUuid() == null ? null : s.ownerUuid().toString(),
                     player.getStringUUID(), ReplayPermissions.isAdmin(player));
@@ -869,7 +845,7 @@ public final class PlayerScriptCommand
 
     private static boolean canControl(CommandContext<CommandSourceStack> ctx, CarpetScriptSession s)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return false;
@@ -951,7 +927,7 @@ public final class PlayerScriptCommand
 
     private static int list(CommandContext<CommandSourceStack> ctx, int requestedPage)
     {
-        ServerPlayer player = player(ctx);
+        ServerPlayer player = CommandSupport.requirePlayer(ctx);
         if (player == null)
         {
             return 0;
@@ -973,7 +949,7 @@ public final class PlayerScriptCommand
         {
             player.sendSystemMessage(ReplayUi.line(ReplayUi.button(entry.name(),
                     "/playerscript setup " + entry.recordingId(), text("choose"), ChatFormatting.AQUA),
-                    " · ", entry.ownerName(), " · ", fmtDuration(entry.durationTicks())));
+                    " · ", entry.ownerName(), " · ", ReplayUi.fmtDuration(entry.durationTicks())));
         }
         if (lastPage > 1)
         {

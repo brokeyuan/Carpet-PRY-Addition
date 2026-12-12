@@ -16,18 +16,17 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
+
+import static me.primaryuan.carpet.replay.storage.ReplayFiles.SUFFIX;
+import static me.primaryuan.carpet.replay.storage.ReplayFiles.readRecording;
+import static me.primaryuan.carpet.replay.storage.ReplayFiles.recordingFile;
 
 /**
  * 录像文件存储：{@code <存档>/carpet-pry-addition/replay/recordings/<recordingId>.repry}。
@@ -43,30 +42,8 @@ public final class ReplayStorage
     private static final String RECORDINGS = "recordings";
     private static final String CHECKPOINTS = "checkpoints";
     private static final String FAVORITES = "favorites";
-    private static final String SUFFIX = ".repry";
 
-    private static final AtomicInteger PENDING_SAVES = new AtomicInteger();
-    private static final AtomicLong PENDING_BYTES = new AtomicLong();
-    private static final java.util.concurrent.ConcurrentHashMap<String, AtomicInteger> PENDING_BY_OWNER =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.concurrent.ConcurrentHashMap<Path, CheckpointWrite> CHECKPOINT_WRITING =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    private static final class CheckpointWrite
-    {
-        volatile boolean cancelled;
-    }
-
-    private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(
-            1, 1, 0L, TimeUnit.MILLISECONDS,
-            new ArrayBlockingQueue<>(ReplayLimits.MAX_PENDING_SAVES),
-            r ->
-            {
-                Thread t = new Thread(r, "pry-replay-io");
-                t.setDaemon(true);
-                return t;
-            },
-            new ThreadPoolExecutor.AbortPolicy());
+    private static final ReplayWriteQueue WRITES = new ReplayWriteQueue();
 
     private ReplayStorage() {}
 
@@ -96,15 +73,6 @@ public final class ReplayStorage
     public static Path file(MinecraftServer server, String recordingId)
     {
         return recordingFile(dir(server, RECORDINGS), recordingId);
-    }
-
-    private static Path recordingFile(Path directory, String recordingId)
-    {
-        if (!ReplayNames.isValidId(recordingId))
-        {
-            throw new IllegalArgumentException("录像标识非法");
-        }
-        return directory.resolve(recordingId + SUFFIX);
     }
 
     public static Path dir(MinecraftServer server, String child)
@@ -357,7 +325,7 @@ public final class ReplayStorage
     public static String startBlockReason(MinecraftServer server, String ownerUuid)
     {
         List<ReplayEntry> entries = listOwned(server, ownerUuid);
-        int effective = entries.size() + pendingFor(ownerUuid);
+        int effective = entries.size() + WRITES.pendingFor(ownerUuid);
         if (effective < ReplayLimits.MAX_PER_PLAYER)
         {
             return null;
@@ -375,26 +343,6 @@ public final class ReplayStorage
         return null;
     }
 
-    private static int pendingFor(String ownerUuid)
-    {
-        AtomicInteger n = PENDING_BY_OWNER.get(ownerUuid);
-        return n == null ? 0 : n.get();
-    }
-
-    private static void changeOwnerPending(String ownerUuid, int delta)
-    {
-        if (ownerUuid == null)
-        {
-            return;
-        }
-        AtomicInteger n = PENDING_BY_OWNER.computeIfAbsent(ownerUuid, k -> new AtomicInteger());
-        n.addAndGet(delta);
-        if (n.get() <= 0)
-        {
-            PENDING_BY_OWNER.remove(ownerUuid, n);
-        }
-    }
-
     /**
      * 异步保存：主线程只做前置校验，编码与写盘在 IO 线程完成。
      * 保存结果由 IO 线程完成，停服时无需等待主线程回调。
@@ -409,17 +357,6 @@ public final class ReplayStorage
         }
     }
 
-    // Writes are submitted by the server thread to one FIFO worker. Its last future also
-    // covers every older checkpoint, independently of callbacks queued on the server thread.
-    private static CompletableFuture<?> lastWrite = CompletableFuture.completedFuture(null);
-
-    private static <T> CompletableFuture<T> submitWrite(java.util.function.Supplier<T> action)
-    {
-        CompletableFuture<T> result = CompletableFuture.supplyAsync(action, IO);
-        lastWrite = result;
-        return result;
-    }
-
     public static SaveRequest saveAsync(MinecraftServer server, ReplayData data)
     {
         String reason = saveBlockReason(server, data);
@@ -427,48 +364,25 @@ public final class ReplayStorage
         {
             return SaveRequest.rejected(reason);
         }
-        long estimate = estimateBytes(data);
-        if (PENDING_BYTES.get() + estimate > ReplayLimits.MAX_PENDING_SAVE_BYTES)
-        {
-            return SaveRequest.rejected("保存队列内存已达上限");
-        }
         String owner = data.metadata.ownerUuid;
         String id = data.metadata.recordingId;
         Path target = file(server, id);
-        PENDING_SAVES.incrementAndGet();
-        PENDING_BYTES.addAndGet(estimate);
-        changeOwnerPending(owner, 1);
         try
         {
-            return new SaveRequest(true, submitWrite(() -> {
-                try
+            return new SaveRequest(true, WRITES.save(data, () -> {
+                if (!writeRecording(target, data, false))
                 {
-                    if (!writeRecording(target, data, false))
-                    {
-                        return new SaveResult(false, "写入失败");
-                    }
-                    List<String> rotated = autoRotateOldest(server, owner, id);
-                    String note = rotated.isEmpty() ? null : "已自动删除最早录像: " + String.join("、", rotated);
-                    return new SaveResult(true, note);
+                    return new SaveResult(false, "写入失败");
                 }
-                finally
-                {
-                    releaseSaveBudget(owner, estimate);
-                }
+                List<String> rotated = autoRotateOldest(server, owner, id);
+                String note = rotated.isEmpty() ? null : "已自动删除最早录像: " + String.join("、", rotated);
+                return new SaveResult(true, note);
             }));
         }
-        catch (RejectedExecutionException e)
+        catch (RejectedExecutionException error)
         {
-            releaseSaveBudget(owner, estimate);
-            return SaveRequest.rejected("IO 队列已满");
+            return SaveRequest.rejected(error.getMessage());
         }
-    }
-
-    private static void releaseSaveBudget(String owner, long estimate)
-    {
-        PENDING_SAVES.decrementAndGet();
-        PENDING_BYTES.addAndGet(-estimate);
-        changeOwnerPending(owner, -1);
     }
 
     /** 停服保存失败的兜底：同步写一份检查点，开服按“异常恢复（非完整）”转换 */
@@ -496,7 +410,7 @@ public final class ReplayStorage
             return false;
         }
         Path target = file(server, data.metadata.recordingId);
-        boolean ok = writeAtomic(target, data);
+        boolean ok = writeRecording(target, data, false);
         if (ok)
         {
             autoRotateOldest(server, data.metadata.ownerUuid, data.metadata.recordingId);
@@ -507,63 +421,20 @@ public final class ReplayStorage
     /** 检查点异步写出：不参与数量轮换，不与正式保存争用同一路径 */
     public static boolean saveCheckpointAsync(MinecraftServer server, ReplayData data)
     {
-        String id = data.metadata.recordingId;
+        return saveCheckpointAsync(server, data, () -> data);
+    }
+
+    /** 仅在队列能接受检查点时，才在录制线程创建快照。 */
+    public static boolean saveCheckpointAsync(MinecraftServer server, ReplayData live, Supplier<ReplayData> snapshot)
+    {
+        String id = live.metadata.recordingId;
         if (!ReplayNames.isValidId(id))
         {
             return false;
         }
-        long estimate = estimateBytes(data);
-        if (PENDING_BYTES.get() + estimate > ReplayLimits.MAX_PENDING_SAVE_BYTES)
-        {
-            return false;
-        }
         Path target = checkpointFile(server, id);
-        CheckpointWrite checkpoint = new CheckpointWrite();
-        if (CHECKPOINT_WRITING.putIfAbsent(target, checkpoint) != null)
-        {
-            return false;
-        }
-        PENDING_BYTES.addAndGet(estimate);
-        try
-        {
-            submitWrite(() ->
-            {
-                try
-                {
-                    return !checkpoint.cancelled && writeRecording(target, data, true, checkpoint);
-                }
-                catch (Exception e)
-                {
-                    LOGGER.warn("[replay] 检查点写入失败: {}", id, e);
-                    return false;
-                }
-                finally
-                {
-                    PENDING_BYTES.addAndGet(-estimate);
-                    CHECKPOINT_WRITING.remove(target, checkpoint);
-                }
-            });
-            return true;
-        }
-        catch (RejectedExecutionException e)
-        {
-            PENDING_BYTES.addAndGet(-estimate);
-            CHECKPOINT_WRITING.remove(target, checkpoint);
-            return false;
-        }
-    }
-
-    private static long estimateBytes(ReplayData data)
-    {
-        long ticks = 0;
-        for (var p : data.participants)
-        {
-            for (var seg : p.segments)
-            {
-                ticks += Math.max(0, seg.duration());
-            }
-        }
-        return 4096L + data.participants.size() * 512L + ticks * 24L;
+        return WRITES.checkpoint(target, live, snapshot,
+                (data, token) -> writeRecording(target, data, true, token));
     }
 
     /**
@@ -574,7 +445,7 @@ public final class ReplayStorage
     {
         List<String> deleted = new ArrayList<>();
         List<ReplayEntry> entries = listOwned(server, ownerUuid);
-        int over = Math.max(0, entries.size() - ReplayLimits.MAX_PER_PLAYER);
+        int over = overCount(entries.size());
         if (over <= 0)
         {
             return deleted;
@@ -721,11 +592,7 @@ public final class ReplayStorage
         try
         {
             Files.deleteIfExists(target);
-            CheckpointWrite checkpoint = CHECKPOINT_WRITING.get(target);
-            if (checkpoint != null)
-            {
-                checkpoint.cancelled = true;
-            }
+            WRITES.cancelCheckpoint(target);
             return true;
         }
         catch (IOException e)
@@ -748,81 +615,17 @@ public final class ReplayStorage
 
     static int recoverCheckpoints(Path checkpoints, Path recordings)
     {
-        if (!Files.isDirectory(checkpoints))
-        {
-            return 0;
-        }
-        int recovered = 0;
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(checkpoints, "*" + SUFFIX))
-        {
-            for (Path p : stream)
+        return ReplayFiles.recover(checkpoints, recordings, data -> {
+            ReplayMetadata meta = data.metadata;
+            if (nameExists(recordings, meta.ownerUuid, meta.name, meta.recordingId))
             {
-                try
-                {
-                    if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
-                    {
-                        continue;
-                    }
-                    ReplayData data = readRecording(p);
-                    Path target = recordingFile(recordings, data.metadata.recordingId);
-                    // 正式录像已存在说明检查点只是迟到写入的旧快照，不能用它覆盖新内容
-                    if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS))
-                    {
-                        ReplayData existing = readRecording(target);
-                        if (!data.metadata.recordingId.equals(existing.metadata.recordingId)
-                                || !data.metadata.ownerUuid.equals(existing.metadata.ownerUuid))
-                        {
-                            LOGGER.error("[replay] 正式录像与检查点身份不符，保留检查点: {}", p);
-                            continue;
-                        }
-                        Files.deleteIfExists(p);
-                        continue;
-                    }
-                    data.metadata.recoveredFromCrash = true;
-                    data.diagnostics.captureLimitations.add(
-                            "服务器异常中断：本录像恢复自最近一次自动检查点，可能缺少最后一段");
-                    if (nameExists(recordings, data.metadata.ownerUuid, data.metadata.name, data.metadata.recordingId))
-                    {
-                        data.metadata.name = availableName(listAll(recordings), data.metadata.ownerUuid, data.metadata.name, true);
-                    }
-                    if (writeRecording(target, data, false))
-                    {
-                        Files.deleteIfExists(p);
-                        recovered++;
-                    }
-                }
-                catch (Exception e)
-                {
-                    LOGGER.error("[replay] 检查点恢复失败: {}", p, e);
-                }
+                meta.name = availableName(listAll(recordings), meta.ownerUuid, meta.name, true);
             }
-        }
-        catch (IOException e)
-        {
-            LOGGER.error("[replay] 检查点目录读取失败", e);
-        }
-        return recovered;
+            return writeRecording(recordingFile(recordings, meta.recordingId), data, false);
+        });
     }
 
     // ==================== IO 工具 ====================
-
-    private static ReplayData readRecording(Path file) throws IOException, ReplayFormatException
-    {
-        if (Files.size(file) > ReplayLimits.MAX_FILE_BYTES)
-        {
-            throw new ReplayFormatException("录像超过大小上限");
-        }
-        try (var input = Files.newInputStream(file))
-        {
-            // 文件可能在检查大小后变更，读取本身也必须有界。
-            ReplayData data = ReplayCodec.decode(input.readNBytes(ReplayLimits.MAX_FILE_BYTES + 1));
-            if (!ReplayNames.isValidId(data.metadata.recordingId))
-            {
-                throw new ReplayFormatException("录像标识非法");
-            }
-            return data;
-        }
-    }
 
     /** 等待已排队写入完成（正常停服用，不依赖守护线程碰巧跑完） */
     public static boolean flushBlocking()
@@ -832,26 +635,7 @@ public final class ReplayStorage
 
     public static boolean flushBlocking(java.time.Duration timeout)
     {
-        try
-        {
-            lastWrite.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
-        }
-        catch (java.util.concurrent.ExecutionException error)
-        {
-            // The FIFO worker has completed every write, even if its final task failed.
-            LOGGER.error("[replay] 后台写入异常", error.getCause());
-        }
-        catch (java.util.concurrent.TimeoutException error)
-        {
-            return false;
-        }
-        catch (InterruptedException error)
-        {
-            Thread.currentThread().interrupt();
-            return false;
-        }
-        lastWrite = CompletableFuture.completedFuture(null);
-        return true;
+        return WRITES.flush(timeout);
     }
 
     private static boolean writeAtomic(Path target, ReplayData data)
@@ -865,7 +649,7 @@ public final class ReplayStorage
     }
 
     private static boolean writeRecording(Path target, ReplayData data, boolean replaceExisting,
-                                          CheckpointWrite checkpoint)
+                                          ReplayWriteQueue.Checkpoint checkpoint)
     {
         Path tmp = null;
         try
@@ -882,7 +666,7 @@ public final class ReplayStorage
             synchronized (ReplayStorage.class)
             {
                 // Discard can invalidate a checkpoint while it is being encoded.
-                if (checkpoint != null && checkpoint.cancelled)
+                if (checkpoint != null && checkpoint.cancelled())
                 {
                     return false;
                 }
@@ -898,8 +682,7 @@ public final class ReplayStorage
                 tmp = null;
                 if (checkpoint == null) {
                     // Only a successfully published replacement can supersede a queued snapshot.
-                    CheckpointWrite older = CHECKPOINT_WRITING.get(target);
-                    if (older != null) older.cancelled = true;
+                    WRITES.cancelCheckpoint(target);
                 }
                 if (target.getParent().equals(indexedDirectory))
                 {

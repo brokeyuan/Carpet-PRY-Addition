@@ -25,9 +25,7 @@ import java.util.function.Consumer;
 public final class ReplayRecorder
 {
     private static final Logger LOGGER = LogManager.getLogger("CarpetPrimaryuan");
-    private static final long CHECKPOINT_INTERVAL_TICKS = 600;
     private static final Map<UUID, RecordingTask> TASKS = new LinkedHashMap<>();
-    private static final Map<UUID, Long> LAST_CHECKPOINT = new java.util.HashMap<>();
 
     private ReplayRecorder() {}
 
@@ -132,7 +130,6 @@ public final class ReplayRecorder
         error = task.start(server);
         if (error == null)
         {
-            LAST_CHECKPOINT.put(task.id(), (long) server.getTickCount());
             notifyOwner(server, task, "录制已开始：" + task.name());
             for (RecordingRoster.Entry entry : task.roster.joinedEntries())
             {
@@ -306,7 +303,6 @@ public final class ReplayRecorder
         }
         task.markDiscarded();
         TASKS.remove(task.id());
-        LAST_CHECKPOINT.remove(task.id());
         return true;
     }
 
@@ -357,7 +353,6 @@ public final class ReplayRecorder
             {
                 task.markCompleted();
                 TASKS.remove(task.id());
-                LAST_CHECKPOINT.remove(task.id());
                 ReplayStorage.deleteCheckpoint(server, task.id().toString());
             }
             else
@@ -432,25 +427,11 @@ public final class ReplayRecorder
 
     private static void checkpointIfDue(MinecraftServer server, RecordingTask task)
     {
-        long now = server.getTickCount();
-        Long last = LAST_CHECKPOINT.get(task.id());
-        if (last != null && now - last < CHECKPOINT_INTERVAL_TICKS)
+        int now = server.getTickCount();
+        if (task.checkpointDue(now))
         {
-            return;
-        }
-        if (task.tick() <= 0)
-        {
-            return;
-        }
-        ReplayData snapshot = task.snapshotCheckpoint();
-        if (ReplayStorage.saveCheckpointAsync(server, snapshot))
-        {
-            LAST_CHECKPOINT.put(task.id(), now);
-        }
-        else
-        {
-            // Avoid copying a full recording each tick while the queue is saturated.
-            LAST_CHECKPOINT.put(task.id(), now - CHECKPOINT_INTERVAL_TICKS + 20);
+            boolean accepted = ReplayStorage.saveCheckpointAsync(server, task.data(), task::snapshotCheckpoint);
+            task.scheduleCheckpoint(now, accepted);
         }
     }
 
@@ -494,7 +475,6 @@ public final class ReplayRecorder
             {
                 task.markDiscarded();
                 TASKS.remove(task.id());
-                LAST_CHECKPOINT.remove(task.id());
             }
             else if (task.running() || task.failed())
             {
@@ -530,7 +510,6 @@ public final class ReplayRecorder
                 LOGGER.error("[replay] 停服收尾异常: {}", task.id(), error);
             }
             TASKS.remove(task.id());
-            LAST_CHECKPOINT.remove(task.id());
         }
     }
 

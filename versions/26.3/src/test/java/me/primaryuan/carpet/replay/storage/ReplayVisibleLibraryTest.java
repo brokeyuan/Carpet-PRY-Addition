@@ -20,6 +20,15 @@ class ReplayVisibleLibraryTest {
         assertEquals(entries, ReplayStorage.listVisible(entries, "admin", true));
     }
 
+    @Test
+    void unreadableFavoritesRemainDistinctFromAnEmptySelection() {
+        var recording = entry("visible", "alice", ReplayAccess.PUBLIC);
+        var visible = List.of(recording);
+        assertEquals(java.util.Optional.empty(), ReplayLibrary.filterFavorites(visible, null));
+        assertEquals(List.of(), ReplayLibrary.filterFavorites(visible, List.of("hidden")).orElseThrow());
+        assertEquals(visible, ReplayLibrary.filterFavorites(visible, List.of("visible", "visible")).orElseThrow());
+    }
+
     private static ReplayStorage.ReplayEntry entry(String id, String owner, ReplayAccess access) {
         return new ReplayStorage.ReplayEntry(id, id, 0L, 1, owner, owner, access,
                 "minecraft:overworld", 0, 64, 0, false);

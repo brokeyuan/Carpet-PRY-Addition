@@ -3,6 +3,7 @@ package me.primaryuan.carpet.replay.storage;
 import com.mojang.authlib.GameProfile;
 import me.primaryuan.carpet.brain.BrainTestStubs;
 import me.primaryuan.carpet.replay.common.ReplayData;
+import me.primaryuan.carpet.replay.common.ReplayLimits;
 import me.primaryuan.carpet.replay.recorder.RecordingTask;
 import me.primaryuan.carpet.replay.recorder.ReplayRecorder;
 import me.primaryuan.carpet.util.TestRegistries;
@@ -41,6 +42,98 @@ class ReplayShutdownTest {
     @Test
     void bothWritesFailWithoutMarkingRecordingComplete() throws Exception {
         checkShutdown(true, true);
+    }
+
+    @Test
+    void duplicateCheckpointSkipsCopyAndCanRetryAfterFlush() throws Exception {
+        TestServer server = BrainTestStubs.allocate(TestServer.class);
+        server.world = world;
+        ReplayData live = ReplayCodecTest.sampleMulti();
+        String id = live.metadata.recordingId;
+        byte[] original = ReplayCodec.encode(live);
+        synchronized (ReplayStorage.class) {
+            assertTrue(ReplayStorage.saveCheckpointAsync(server, live, live::copy));
+            live.metadata.name = "updated";
+            assertFalse(ReplayStorage.saveCheckpointAsync(server, live, () -> fail("duplicate snapshot copied")));
+        }
+        assertTrue(ReplayStorage.flushBlocking());
+        Path path = ReplayStorage.dir(server, "checkpoints").resolve(id + ".repry");
+        assertArrayEquals(original, Files.readAllBytes(path));
+        assertTrue(ReplayStorage.saveCheckpointAsync(server, live, live::copy));
+        assertTrue(ReplayStorage.flushBlocking());
+        assertArrayEquals(ReplayCodec.encode(live), Files.readAllBytes(path));
+    }
+
+    @Test
+    void checkpointBudgetAndCopyFailureLeaveNoPendingReservation() throws Exception {
+        TestServer server = BrainTestStubs.allocate(TestServer.class);
+        server.world = world;
+        ReplayData live = ReplayCodecTest.sampleMulti();
+        var segment = live.participants.get(0).segments.get(0);
+        int endTick = segment.endTick;
+        segment.endTick = Integer.MAX_VALUE;
+        assertFalse(ReplayStorage.saveCheckpointAsync(server, live, () -> fail("over-budget snapshot copied")));
+        segment.endTick = endTick;
+        assertThrows(IllegalStateException.class, () -> ReplayStorage.saveCheckpointAsync(server, live, () -> {
+            throw new IllegalStateException("snapshot failed");
+        }));
+        assertTrue(ReplayStorage.saveCheckpointAsync(server, live, live::copy));
+        assertTrue(ReplayStorage.flushBlocking());
+        Path path = ReplayStorage.dir(server, "checkpoints").resolve(live.metadata.recordingId + ".repry");
+        assertArrayEquals(ReplayCodec.encode(live), Files.readAllBytes(path));
+    }
+
+    @Test
+    void saturatedQueueSkipsCopyAndAcceptsWorkAfterDrain() throws Exception {
+        TestServer server = BrainTestStubs.allocate(TestServer.class);
+        server.world = world;
+        ReplayData live = ReplayCodecTest.sampleMulti();
+        assertTrue(ReplayStorage.flushBlocking());
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var resume = new java.util.concurrent.CountDownLatch(1);
+        try {
+            synchronized (ReplayStorage.class) {
+                var first = ReplayStorage.saveAsync(server, live.copy());
+                assertTrue(first.accepted());
+                first.result().thenRun(() -> {
+                    started.countDown();
+                    try {
+                        resume.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+            }
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            for (int i = 0; i < ReplayLimits.MAX_PENDING_SAVES; i++) {
+                live.metadata.recordingId = "pending-" + i;
+                assertTrue(ReplayStorage.saveCheckpointAsync(server, live, live::copy));
+            }
+            live.metadata.recordingId = "retry";
+            live.metadata.name = "retry";
+            assertFalse(ReplayStorage.saveCheckpointAsync(server, live, () -> fail("full queue copied a snapshot")));
+            assertEquals("IO 队列已满", ReplayStorage.saveAsync(server, live).result().get().note());
+        } finally {
+            resume.countDown();
+        }
+        assertTrue(ReplayStorage.flushBlocking());
+        assertTrue(ReplayStorage.saveAsync(server, live).result().get().saved());
+        assertTrue(ReplayStorage.flushBlocking());
+    }
+
+    @Test
+    void cancellingResultDoesNotBypassShutdownBarrier() throws Exception {
+        TestServer server = BrainTestStubs.allocate(TestServer.class);
+        server.world = world;
+        ReplayData data = ReplayCodecTest.sampleMulti();
+        synchronized (ReplayStorage.class) {
+            var request = ReplayStorage.saveAsync(server, data);
+            assertTrue(request.accepted());
+            assertTrue(request.result().cancel(false));
+            assertFalse(ReplayStorage.flushBlocking(java.time.Duration.ofMillis(10)));
+        }
+        assertTrue(ReplayStorage.flushBlocking());
+        assertArrayEquals(ReplayCodec.encode(data), Files.readAllBytes(ReplayStorage.file(server, data.metadata.recordingId)));
     }
 
     @Test

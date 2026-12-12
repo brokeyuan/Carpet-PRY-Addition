@@ -17,26 +17,23 @@ public final class ChatButtons {
 
     public static MutableComponent button(String label, String command, String hover,
                                           ChatFormatting color) {
-        MutableComponent component = Component.literal("[" + label + "]");
-        component.withStyle(style -> style
-                .withColor(color)
-                .withClickEvent(runCommand(command))
-                .withHoverEvent(showText(hover == null || hover.isEmpty()
-                        ? Component.literal(label).withStyle(ChatFormatting.GRAY)
-                        : Component.literal(hover).withStyle(ChatFormatting.GRAY))));
-        return component;
+        return clickable(label, runCommand(command), hint(label, hover), color);
     }
 
     public static MutableComponent suggest(String label, String command, String hover,
                                            ChatFormatting color) {
-        MutableComponent component = Component.literal("[" + label + "]");
-        component.withStyle(style -> style
+        return clickable(label, suggestCommand(command), hint(label, hover), color);
+    }
+
+    private static Component hint(String label, String hover) {
+        return text(hover == null || hover.isEmpty() ? label : hover, ChatFormatting.GRAY);
+    }
+
+    public static MutableComponent clickable(String label, ClickEvent action, Component hint, ChatFormatting color) {
+        return Component.literal("[" + label + "]").withStyle(style -> style
                 .withColor(color)
-                .withClickEvent(suggestCommand(command))
-                .withHoverEvent(showText(hover == null || hover.isEmpty()
-                        ? Component.literal(label).withStyle(ChatFormatting.GRAY)
-                        : Component.literal(hover).withStyle(ChatFormatting.GRAY))));
-        return component;
+                .withClickEvent(action)
+                .withHoverEvent(showText(hint)));
     }
 
     public static MutableComponent text(String value, ChatFormatting color) {
@@ -59,7 +56,7 @@ public final class ChatButtons {
         return Component.literal("─────────────").withStyle(ChatFormatting.DARK_GRAY);
     }
 
-    private static ClickEvent runCommand(String command) {
+    public static ClickEvent runCommand(String command) {
         //#if MC >= 12105
         return new ClickEvent.RunCommand(command);
         //#else
@@ -67,7 +64,7 @@ public final class ChatButtons {
         //#endif
     }
 
-    private static ClickEvent suggestCommand(String command) {
+    public static ClickEvent suggestCommand(String command) {
         //#if MC >= 12105
         return new ClickEvent.SuggestCommand(command);
         //#else
@@ -75,7 +72,7 @@ public final class ChatButtons {
         //#endif
     }
 
-    private static HoverEvent showText(Component content) {
+    public static HoverEvent showText(Component content) {
         //#if MC >= 12105
         return new HoverEvent.ShowText(content);
         //#else

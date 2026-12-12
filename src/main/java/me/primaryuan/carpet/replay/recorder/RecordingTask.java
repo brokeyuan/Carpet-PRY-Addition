@@ -36,7 +36,10 @@ public final class RecordingTask
     private final ReplayData data = new ReplayData();
     private final Map<String, RuntimeParticipant> runtime = new LinkedHashMap<>();
     private State state = State.PREPARING;
+    private static final int CHECKPOINT_INTERVAL_TICKS = 600;
+    private static final int CHECKPOINT_RETRY_TICKS = 20;
     private int tick;
+    private int nextCheckpointTick;
     private String failure;
     private java.util.concurrent.CompletableFuture<Boolean> saveResult;
 
@@ -139,6 +142,16 @@ public final class RecordingTask
         return data.copy();
     }
 
+    boolean checkpointDue(int serverTick)
+    {
+        return tick > 0 && serverTick - nextCheckpointTick >= 0;
+    }
+
+    void scheduleCheckpoint(int serverTick, boolean accepted)
+    {
+        nextCheckpointTick = serverTick + (accepted ? CHECKPOINT_INTERVAL_TICKS : CHECKPOINT_RETRY_TICKS);
+    }
+
     public ReplayData snapshotCheckpoint()
     {
         ReplayData copy = data.copy();
@@ -206,6 +219,7 @@ public final class RecordingTask
             return failure;
         }
         initInitialState(server);
+        scheduleCheckpoint(server.getTickCount(), true);
         return null;
     }
 
