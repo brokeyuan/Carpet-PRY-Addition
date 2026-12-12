@@ -104,7 +104,7 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
      * @return 0 成功；-1 已有活动计时（结果展示期除外）
      */
     public int start(MinecraftServer server, StartRequest req) {
-        if (hasConflictingSession()) {
+        if (isActive()) {
             return -1;
         }
         long now = System.nanoTime();
@@ -140,7 +140,7 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
     /** 旧 /countdown 启动：旧渠道组合、旧窗口与节拍表、旧音效配方。 */
     public int startLegacy(MinecraftServer server, long seconds, EnumSet<CountdownChannel> channels,
                            boolean dynamicAll, Set<UUID> snapshotTargets) {
-        if (hasConflictingSession()) {
+        if (isActive()) {
             return -1;
         }
         String label = ServerI18n.tr("carpetprimaryuan.countdown.default_label").getString();
@@ -159,15 +159,10 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
         pauseKeepaliveCounter = 0;
         flashKind = null;
         flashUntilNanos = 0;
-        display.resetDiff();
-        display.applyChannels(s.channels());
+        // 允许直接替换上一轮结果，先卸下旧观众再发送新会话首帧。
+        display.hide();
         renderCycle(server, System.nanoTime());
         ensureTickTask();
-    }
-
-    /** 是否存在阻碍新启动的会话（结果展示期允许直接启动新计时替换） */
-    private boolean hasConflictingSession() {
-        return session != null && session.state() != CountdownSession.State.RESULT;
     }
 
     /** both/simple+normal 5 秒、both/fancy 与 center 10 秒的最后中央窗口判定 */
@@ -180,33 +175,33 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
 
     // ==================== 会话操作（命令层入口） ====================
 
-    /** @return 0 成功；-1 无活动计时或处于结果展示；1 已处于暂停 */
-    public int pause(MinecraftServer server) {
+    public enum Transition { CHANGED, ALREADY_IN_STATE, NO_ACTIVE }
+
+    public Transition pause(MinecraftServer server) {
         if (!isActive()) {
-            return -1;
+            return Transition.NO_ACTIVE;
         }
         if (session.state() != CountdownSession.State.RUNNING) {
-            return 1;
+            return Transition.ALREADY_IN_STATE;
         }
         long now = System.nanoTime();
         session.pause(now);
         pauseKeepaliveCounter = 0;
         flash(session, server, now, TimerPlanner.FlashKind.PAUSE, 0);
-        return 0;
+        return Transition.CHANGED;
     }
 
-    /** @return 0 成功；-1 无活动计时或处于结果展示；1 未暂停（正在运行） */
-    public int resume(MinecraftServer server) {
+    public Transition resume(MinecraftServer server) {
         if (!isActive()) {
-            return -1;
+            return Transition.NO_ACTIVE;
         }
         if (session.state() != CountdownSession.State.PAUSED) {
-            return 1;
+            return Transition.ALREADY_IN_STATE;
         }
         long now = System.nanoTime();
         session.resume(now);
         flash(session, server, now, TimerPlanner.FlashKind.RESUME, 0);
-        return 0;
+        return Transition.CHANGED;
     }
 
     /** 旧入口 stop：任意状态立即取消清理，无完成提示、无结果 */
@@ -249,47 +244,36 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
         return true;
     }
 
-    /** DOWN 剩余时间直接设置（@return 0 成功；-1 无活动计时或处于结果展示；-3 正计时不可修改） */
-    public int setTime(MinecraftServer server, long seconds) {
-        if (!requireDown()) {
-            return -3;
-        }
-        session.setTime(seconds, System.nanoTime());
-        renderCycle(server, System.nanoTime());
-        return 0;
-    }
+    public enum Adjustment { SET, ADD, REMOVE }
 
-    /** @return 0 成功；-1 无活动计时或处于结果展示；-2 修改后超过 24 小时；-3 正计时不可修改 */
-    public int addTime(MinecraftServer server, long seconds) {
-        if (!requireDown()) {
-            return -3;
+    public enum AdjustmentResult { CHANGED, NO_ACTIVE, COUNTING_UP, LIMIT_EXCEEDED }
+
+    public AdjustmentResult adjustTime(MinecraftServer server, Adjustment adjustment, long seconds) {
+        if (!isActive()) {
+            return AdjustmentResult.NO_ACTIVE;
+        }
+        if (session.mode() == TimerMode.UP) {
+            return AdjustmentResult.COUNTING_UP;
         }
         long now = System.nanoTime();
-        long capNanos = CountdownTime.MAX_SECONDS * 1_000_000_000L;
-        if (session.remainingNanos(now) + seconds * 1_000_000_000L > capNanos) {
-            return -2;
+        switch (adjustment) {
+            case SET -> session.setTime(seconds, now);
+            case ADD -> {
+                long capNanos = CountdownTime.MAX_SECONDS * 1_000_000_000L;
+                if (session.remainingNanos(now) + seconds * 1_000_000_000L > capNanos) {
+                    return AdjustmentResult.LIMIT_EXCEEDED;
+                }
+                session.addTime(seconds, now);
+            }
+            case REMOVE -> {
+                if (session.removeTime(seconds, now)) {
+                    enterResultDown(server);
+                    return AdjustmentResult.CHANGED;
+                }
+            }
         }
-        session.addTime(seconds, now);
         renderCycle(server, now);
-        return 0;
-    }
-
-    /** @return 0 成功；-1 无活动计时或处于结果展示；-3 正计时不可修改 */
-    public int removeTime(MinecraftServer server, long seconds) {
-        if (!requireDown()) {
-            return -3;
-        }
-        boolean completed = session.removeTime(seconds, System.nanoTime());
-        if (completed) {
-            enterResultDown(server);
-        } else {
-            renderCycle(server, System.nanoTime());
-        }
-        return 0;
-    }
-
-    private boolean requireDown() {
-        return isActive() && session.mode() == TimerMode.DOWN;
+        return AdjustmentResult.CHANGED;
     }
 
     // ==================== 运行中调整 ====================
@@ -346,6 +330,7 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
             return -1;
         }
         session.setTargets(dynamicAll, snapshot);
+        display.syncBossbar(audience(server));
         renderCycle(server, System.nanoTime());
         return 0;
     }
@@ -486,8 +471,6 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
             case RUNNING -> {
                 if (s.mode() == TimerMode.UP) {
                     tickUp(server, s, now);
-                } else if (s.legacy()) {
-                    tickDownLegacy(server, s, now);
                 } else {
                     tickDown(server, s, now);
                 }
@@ -500,14 +483,14 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
                 }
             }
             case RESULT -> {
-                // 结果展示保活：仅顶部/动作栏（中央 5/50/5 一次发满 3 秒，不重发重淡入）
-                if (++pauseKeepaliveCounter >= PAUSE_KEEPALIVE_TICKS) {
-                    pauseKeepaliveCounter = 0;
-                    display.renderKeepalive(TimerPlanner.result(s, now, texts), s.channels(), audience(server));
-                }
                 if (now - s.resultAtNanos() >= (s.legacy() ? LEGACY_COMPLETION_NANOS : RESULT_WINDOW_NANOS)) {
                     cleanup();
                     return false;
+                }
+                // 旧渠道的完成提示一次发满，只有布局模式需要保活动作栏。
+                if (!s.legacy() && ++pauseKeepaliveCounter >= PAUSE_KEEPALIVE_TICKS) {
+                    pauseKeepaliveCounter = 0;
+                    display.renderKeepalive(TimerPlanner.result(s, now, texts), s.channels(), audience(server));
                 }
             }
             default -> {
@@ -523,65 +506,30 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
             enterResultDown(server);
             return;
         }
-        if (sec != lastShownSecond) {
-            int prev = lastShownSecond;
-            lastShownSecond = sec;
-            renderCycle(server, now);
-            if (prev >= 0 && sec < prev) {
-                // 剩余真实变小：节拍跨越与逐秒倒数音（跳时/加时不补发）
-                long beat = s.advanceMilestones(sec);
-                if (beat > 0) {
-                    showMilestone(server, s, now, beat);
-                }
-                TimerSoundPlan.Tier tier = s.soundTier();
-                if (tier == TimerSoundPlan.Tier.LEGACY) {
-                    if (sec <= 10 && sec > 0) {
-                        display.playTickSoundLegacy(audience(server), sec);
-                    }
-                } else {
-                    TimerSoundPlan.tick(tier, sec).ifPresent(cue -> display.playCue(cue, audience(server)));
-                }
-            } else {
-                // 时间变长（add/set time）：仅同步节拍基线，不回滚已触发
-                s.advanceMilestones(sec);
+        if (sec == lastShownSecond) {
+            if (++progressCounter >= PROGRESS_REFRESH_TICKS) {
+                progressCounter = 0;
+                display.updateProgressOnly((float) s.progress(now));
             }
-        } else if (++progressCounter >= PROGRESS_REFRESH_TICKS) {
-            progressCounter = 0;
-            display.updateProgressOnly((float) s.progress(now), audience(server));
-        }
-    }
-
-    private void tickDownLegacy(MinecraftServer server, CountdownSession s, long now) {
-        int sec = s.advanceRunning(now);
-        if (sec == -1) {
-            enterLegacyCompletion(server);
             return;
         }
-        if (sec != lastShownSecond) {
-            int prev = lastShownSecond;
-            lastShownSecond = sec;
-            List<ServerPlayer> audience = audience(server);
-            display.sendCountdownLegacy(s, now, audience);
-            if (prev >= 0 && sec < prev) {
-                long beat = s.advanceMilestones(sec);
-                if (beat > 0) {
-                    // 旧入口节拍遵守已选显示渠道：中央提示仅 TITLE 渠道允许时发送
-                    if (s.channels().contains(CountdownChannel.TITLE)) {
-                        display.showMilestoneLegacy(beat, audience);
-                    }
-                    if (s.soundTier() == TimerSoundPlan.Tier.LEGACY) {
-                        display.playMilestoneSoundLegacy(audience);
-                    }
-                }
-                if (s.soundTier() == TimerSoundPlan.Tier.LEGACY && sec <= 10 && sec > 0) {
-                    display.playTickSoundLegacy(audience, sec);
-                }
-            } else {
-                s.advanceMilestones(sec);
+        int previous = lastShownSecond;
+        List<ServerPlayer> audience = audience(server);
+        renderCycle(audience, now);
+        long beat = s.advanceMilestones(sec);
+        if (sec >= previous) {
+            return;
+        }
+        if (beat > 0) {
+            showMilestone(audience, s, now, beat);
+        }
+        TimerSoundPlan.Tier tier = s.soundTier();
+        if (tier == TimerSoundPlan.Tier.LEGACY) {
+            if (sec <= 10 && sec > 0) {
+                display.playTickSoundLegacy(audience, sec);
             }
-        } else if (++progressCounter >= PROGRESS_REFRESH_TICKS) {
-            progressCounter = 0;
-            display.updateProgressOnly((float) s.progress(now), audience(server));
+        } else {
+            TimerSoundPlan.tick(tier, sec).ifPresent(cue -> display.playCue(cue, audience));
         }
     }
 
@@ -619,8 +567,16 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
     }
 
     /** 长程节点：中央闪烁（允许的布局）+ 一声节点音 */
-    private void showMilestone(MinecraftServer server, CountdownSession s, long now, long beat) {
-        List<ServerPlayer> audience = audience(server);
+    private void showMilestone(List<ServerPlayer> audience, CountdownSession s, long now, long beat) {
+        if (s.legacy()) {
+            if (s.channels().contains(CountdownChannel.TITLE)) {
+                display.showMilestoneLegacy(beat, audience);
+            }
+            if (s.soundTier() == TimerSoundPlan.Tier.LEGACY) {
+                display.playMilestoneSoundLegacy(audience);
+            }
+            return;
+        }
         if (s.layout().hasCentral()) {
             flashKind = TimerPlanner.FlashKind.MILESTONE;
             flashUntilNanos = now + FLASH_WINDOW_NANOS;
@@ -639,16 +595,19 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
 
     /** 立即刷新一帧（启动与所有配置变更后调用），并同步刷新基线 */
     private void renderCycle(MinecraftServer server, long now) {
+        renderCycle(audience(server), now);
+    }
+
+    private void renderCycle(List<ServerPlayer> audience, long now) {
         CountdownSession s = session;
         if (s == null) {
             return;
         }
         if (s.legacy()) {
-            display.sendCountdownLegacy(s, now, audience(server));
+            display.sendCountdownLegacy(s, now, audience);
             lastShownSecond = s.remainingCeilSeconds(now);
             return;
         }
-        List<ServerPlayer> audience = audience(server);
         boolean flashActive = flashKind != null && now < flashUntilNanos;
         display.renderFrame(currentBaseFrame(s, now), s.channels(), audience);
         TimerFrame central = TimerPlanner.central(s, now, flashActive, texts);
@@ -662,36 +621,24 @@ public final class CountdownManager implements ServerTickScheduler.TickTask {
         }
     }
 
-    /** down 自然归零：结果帧 + 一次结果消息 + 一次所选结束音 */
+    /** 自然到期和手动减至零共用一次结算，按会话的显示模式发送完成提示。 */
     private void enterResultDown(MinecraftServer server) {
         CountdownSession s = session;
-        if (s == null) {
-            return;
-        }
-        long now = System.nanoTime();
         flashKind = null;
         lastShownSecond = -1;
+        pauseKeepaliveCounter = 0;
+        lastResult = ServerI18n.tr("carpetprimaryuan.command.timer.result_down", s.label()).getString();
         List<ServerPlayer> audience = audience(server);
-        display.renderFrame(TimerPlanner.result(s, now, texts), s.channels(), audience);
-        String result = ServerI18n.tr("carpetprimaryuan.command.timer.result_down", s.label()).getString();
-        lastResult = result;
-        sendResultChat(server, result, sourcePlayer(server));
-        TimerSoundPlan.finish(s.soundTier()).ifPresent(cue -> display.playCue(cue, audience));
-    }
-
-    /** 旧入口完成提示：原"时间到！"节奏（2 秒窗口）与原音效，另记结果 */
-    private void enterLegacyCompletion(MinecraftServer server) {
-        CountdownSession s = session;
-        if (s == null) {
+        if (s.legacy()) {
+            display.showCompletionLegacy(s, audience, ServerI18n.tr("carpetprimaryuan.countdown.finished").getString());
+            if (s.soundTier() == TimerSoundPlan.Tier.LEGACY) {
+                display.playFinishSoundLegacy(audience);
+            }
             return;
         }
-        lastShownSecond = -1;
-        List<ServerPlayer> audience = audience(server);
-        display.showCompletionLegacy(s, audience, ServerI18n.tr("carpetprimaryuan.countdown.finished").getString());
-        if (s.soundTier() == TimerSoundPlan.Tier.LEGACY) {
-            display.playFinishSoundLegacy(audience);
-        }
-        lastResult = ServerI18n.tr("carpetprimaryuan.command.timer.result_down", s.label()).getString();
+        display.renderFrame(TimerPlanner.result(s, s.resultAtNanos(), texts), s.channels(), audience);
+        sendResultChat(server, lastResult, sourcePlayer(server));
+        TimerSoundPlan.finish(s.soundTier()).ifPresent(cue -> display.playCue(cue, audience));
     }
 
     /** 结果消息：在线目标 ∪ 操作来源（来源已在目标中时不重复发送） */

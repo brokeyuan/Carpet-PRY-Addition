@@ -403,13 +403,13 @@ public final class CountdownSession {
     /** 自然归零 / remove 减至归零 / UP 手动停止共用的结果入口；每会话仅一次 */
     private void enterResult(long now) {
         if (state == State.RUNNING || state == State.PAUSED) {
-            state = State.RESULT;
-            resultAtNanos = now;
             if (mode == TimerMode.DOWN) {
                 remainingNanos = 0;
             } else {
-                elapsedBeforeNanos += Math.max(0, now - segmentStartNanos);
+                elapsedBeforeNanos = elapsedNanos(now);
             }
+            state = State.RESULT;
+            resultAtNanos = now;
         }
     }
 

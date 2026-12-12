@@ -17,6 +17,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.BossEvent;
 
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 
 /**
@@ -61,7 +62,7 @@ final class CountdownDisplay {
 
     // ==================== 渠道与观众 ====================
 
-    /** 渠道变更后同步：BossBar 渠道关闭时移除实例（开启时惰性创建于 ensureBossbar） */
+    /** 渠道变更后同步：BossBar 渠道关闭时移除实例（开启时在首帧创建） */
     void applyChannels(EnumSet<CountdownChannel> channels) {
         if (!channels.contains(CountdownChannel.BOSSBAR) && bossbar != null) {
             bossbar.removeAllPlayers();
@@ -103,20 +104,18 @@ final class CountdownDisplay {
         }
     }
 
-    private void syncBossbar(List<ServerPlayer> audience) {
+    /** 仅在目标切换时比对完整名单。单人补帧和进度更新不能改变其他观众。 */
+    void syncBossbar(List<ServerPlayer> audience) {
         if (bossbar == null) {
             return;
         }
+        var removed = new HashSet<>(bossbar.getPlayers());
         for (ServerPlayer player : audience) {
-            if (!bossbar.getPlayers().contains(player)) {
+            if (!removed.remove(player)) {
                 bossbar.addPlayer(player);
             }
         }
-        for (ServerPlayer player : List.copyOf(bossbar.getPlayers())) {
-            if (!audience.contains(player)) {
-                bossbar.removePlayer(player);
-            }
-        }
+        removed.forEach(bossbar::removePlayer);
     }
 
     // ==================== 新入口帧渲染 ====================
@@ -126,16 +125,7 @@ final class CountdownDisplay {
      * 动作栏。帧内为 null 的字段跳过；渠道不允许的渠道整体跳过。
      */
     void renderFrame(TimerFrame frame, EnumSet<CountdownChannel> channels, List<ServerPlayer> audience) {
-        if (frame.barText() != null && channels.contains(CountdownChannel.BOSSBAR)) {
-            updateBar(styled(frame.barText(), frame.barColor()), frame.barColor(), frame.barProgress(), audience);
-        }
-        if (frame.actionText() != null && channels.contains(CountdownChannel.ACTIONBAR)) {
-            ClientboundSetActionBarTextPacket packet =
-                    new ClientboundSetActionBarTextPacket(Component.literal(frame.actionText()));
-            for (ServerPlayer player : audience) {
-                player.connection.send(packet);
-            }
-        }
+        renderKeepalive(frame, channels, audience);
         if (frame.hasCentral() && channels.contains(CountdownChannel.TITLE)) {
             int fadeIn = 0;
             int stay = TITLE_STAY_TICKS;
@@ -169,41 +159,34 @@ final class CountdownDisplay {
     }
 
     /** 仅刷新 BossBar 进度（10 Hz 平滑进度，名称不动） */
-    void updateProgressOnly(Float progress, List<ServerPlayer> audience) {
-        if (bossbar == null || progress == null || progress == lastProgress) {
+    void updateProgressOnly(float progress) {
+        if (bossbar == null || progress == lastProgress) {
             return;
         }
         bossbar.setProgress(progress);
         lastProgress = progress;
-        syncBossbar(audience);
     }
 
     private void updateBar(String name, TimerColor color, Float progress, List<ServerPlayer> audience) {
-        boolean changed = false;
-        if (bossbar == null) {
+        boolean created = bossbar == null;
+        if (created) {
             bossbar = createBossbar(Component.literal(name), color);
-            changed = true;
+            lastProgress = -1;
         } else {
             if (!name.equals(lastBarName)) {
                 bossbar.setName(Component.literal(name));
-                changed = true;
             }
             if (color != lastBarColor) {
                 bossbar.setColor(mapColor(color));
-                changed = true;
             }
-        }
-        if (progress != null && progress != lastProgress) {
-            bossbar.setProgress(progress);
-            changed = true;
         }
         lastBarName = name;
         lastBarColor = color;
         if (progress != null) {
-            lastProgress = progress;
+            updateProgressOnly(progress);
         }
-        if (changed) {
-            syncBossbar(audience);
+        if (created) {
+            audience.forEach(bossbar::addPlayer);
         }
     }
 
@@ -299,22 +282,9 @@ final class CountdownDisplay {
 
     // ==================== 旧入口渲染路径（原语义保留） ====================
 
-    /** 更新 BossBar 文本与进度并同步观众（每秒一次；对象/渠道变更时也走这里） */
-    void updateBossbar(Component name, float progress, List<ServerPlayer> audience) {
-        if (bossbar == null) {
-            bossbar = createBossbar(name, TimerColor.PURPLE);
-        } else {
-            bossbar.setName(name);
-        }
-        bossbar.setProgress(progress);
-        syncBossbar(audience);
-    }
-
     /** 观众加入（动态全服或快照命中）：立即上 BossBar 并补发当前中央显示 */
     void viewerJoinedLegacy(ServerPlayer player, CountdownSession session, long now) {
-        if (session.channels().contains(CountdownChannel.BOSSBAR) && bossbar != null) {
-            bossbar.addPlayer(player);
-        }
+        addBarViewer(player, session.channels().contains(CountdownChannel.BOSSBAR));
         sendCountdownLegacy(session, now, List.of(player));
     }
 
@@ -322,7 +292,7 @@ final class CountdownDisplay {
     void sendCountdownLegacy(CountdownSession session, long now, List<ServerPlayer> audience) {
         int sec = session.remainingCeilSeconds(now);
         if (session.channels().contains(CountdownChannel.BOSSBAR)) {
-            updateBossbar(Component.literal(session.label() + " " + CountdownTime.formatClock(sec)),
+            updateBar(session.label() + " " + CountdownTime.formatClock(sec), TimerColor.PURPLE,
                     (float) session.progress(now), audience);
         }
         sendCentralLegacy(session, sec, audience, false, null);

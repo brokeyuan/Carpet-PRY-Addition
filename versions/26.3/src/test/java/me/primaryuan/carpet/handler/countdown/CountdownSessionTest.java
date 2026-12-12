@@ -254,6 +254,19 @@ class CountdownSessionTest {
     }
 
     @Test
+    void stoppingPausedCountUpKeepsOnlyCompletedSegments() {
+        CountdownSession s = CountdownSession.startUp(TimerStyle.NORMAL, TimerLayout.BAR, "计时",
+                false, true, null, 0);
+        s.pause(2 * SEC);
+        s.resume(20 * SEC);
+        s.pause(23 * SEC);
+        s.stopToResult(60 * SEC);
+        assertEquals(CountdownSession.State.RESULT, s.state());
+        assertEquals(5 * SEC, s.elapsedNanos(90 * SEC));
+        assertEquals(60 * SEC, s.resultAtNanos());
+    }
+
+    @Test
     void upStopFreezesFinalElapsedOnce() {
         long t = 0;
         CountdownSession s = CountdownSession.startUp(TimerStyle.NORMAL, TimerLayout.BAR, "计时",

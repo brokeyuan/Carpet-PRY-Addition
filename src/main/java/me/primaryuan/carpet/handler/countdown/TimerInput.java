@@ -2,7 +2,6 @@ package me.primaryuan.carpet.handler.countdown;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * /timer 启动短选项解析（纯 Java，零 MC 依赖）。
@@ -168,17 +167,23 @@ public final class TimerInput {
         return tokens;
     }
 
-    /**
-     * 下一个待输入词的候选（补全用）：已选类别不再候补；
-     * 正在输入选择器词（以 @ 开头且未空格断开）时返回空列表，由原版选择器补全接管。
-     * 返回值未按前缀过滤，由 SuggestionsBuilder 统一过滤。
-     */
+    /** 当前补全词在尾部的起点。选择器内允许空格，-- 后的名称无需补全。 */
+    public static int completionStart(String tail) {
+        int start = tail.length();
+        for (Token token : tokenize(tail)) {
+            if (token.word().equals("--")) {
+                return -1;
+            }
+            if (token.end() == tail.length()) {
+                start = token.start();
+            }
+        }
+        return start;
+    }
+
+    /** 根据已经输入完成的选项排除已选类别，前缀匹配由命令层处理。 */
     public static List<String> suggestNext(String tail) {
         List<String> out = new ArrayList<>();
-        String lastToken = lastIncompleteToken(tail);
-        if (lastToken.startsWith("@")) {
-            return out;
-        }
         Parsed parsed;
         try {
             parsed = parse(tail);
@@ -209,16 +214,6 @@ public final class TimerInput {
         }
         out.add("--");
         return out;
-    }
-
-    /** 最后一个尚未以空白结束的词（判断是否处于选择器输入中） */
-    private static String lastIncompleteToken(String tail) {
-        String trimmed = tail.stripTrailing();
-        if (trimmed.isEmpty()) {
-            return "";
-        }
-        int space = trimmed.lastIndexOf(' ');
-        return space < 0 ? trimmed : trimmed.substring(space + 1);
     }
 
     /** 解析失败：key 为 i18n 键，args 为占位参数 */

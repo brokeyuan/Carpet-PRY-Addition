@@ -4,14 +4,12 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
-import com.mojang.brigadier.context.ParsedCommandNode;
-import com.mojang.brigadier.context.StringRange;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import me.primaryuan.carpet.CarpetPrimaryuanSettings;
 import me.primaryuan.carpet.handler.countdown.CountdownChannel;
 import me.primaryuan.carpet.handler.countdown.CountdownManager;
+import me.primaryuan.carpet.handler.countdown.CountdownManager.Adjustment;
 import me.primaryuan.carpet.handler.countdown.CountdownTargets;
 import me.primaryuan.carpet.handler.countdown.CountdownTime;
 import me.primaryuan.carpet.i18n.ServerI18n;
@@ -19,10 +17,8 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
-import net.minecraft.commands.arguments.selector.EntitySelector;
 
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
@@ -52,14 +48,13 @@ import java.util.concurrent.CompletableFuture;
  * 重复 start，stop 任意状态立即清理。</p>
  */
 public final class CountdownCommand {
+    private static final TimerControls CONTROLS = TimerControls.COUNTDOWN;
 
     /** label 最大长度（Unicode 码点） */
     private static final int MAX_LABEL_CODE_POINTS = 128;
 
     /** 省略 display 参数时的默认组合 */
     private static final String DEFAULT_DISPLAY = "bossbar+title";
-
-    private static final List<String> TIME_SUGGESTIONS = List.of("10s", "30s", "60s", "5m", "1m30s", "2h");
 
     private CountdownCommand() {}
 
@@ -71,30 +66,30 @@ public final class CountdownCommand {
                     // 权限等级 2（LEVEL_GAMEMASTERS）；规则门控在各执行体内做，保证关闭时有明确提示
                     .requires(CommandSupport.requirement(source -> CommandSupport.allowed(source, CarpetPrimaryuanSettings.countdown)))
                     .then(startBranch())
-                    .then(Commands.literal("pause").executes(CountdownCommand::executePause))
-                    .then(Commands.literal("resume").executes(CountdownCommand::executeResume))
+                    .then(Commands.literal("pause").executes(CONTROLS::pause))
+                    .then(Commands.literal("resume").executes(CONTROLS::resume))
                     .then(Commands.literal("stop").executes(CountdownCommand::executeStop))
                     .then(Commands.literal("status").executes(CountdownCommand::executeStatus))
-                    .then(Commands.literal("add").then(timeNode(CountdownCommand::executeAdd)))
-                    .then(Commands.literal("remove").then(timeNode(CountdownCommand::executeRemove)))
+                    .then(Commands.literal("add").then(TimerArguments.time()
+                            .executes(ctx -> CONTROLS.adjust(ctx, Adjustment.ADD))))
+                    .then(Commands.literal("remove").then(TimerArguments.time()
+                            .executes(ctx -> CONTROLS.adjust(ctx, Adjustment.REMOVE))))
                     .then(Commands.literal("set")
-                            .then(Commands.literal("time").then(timeNode(CountdownCommand::executeSetTime)))
+                            .then(Commands.literal("time").then(TimerArguments.time()
+                                    .executes(ctx -> CONTROLS.adjust(ctx, Adjustment.SET))))
                             .then(Commands.literal("display").then(CommandSupport.argument("display", StringArgumentType.word())
                                     .suggests(CommandSupport.suggestion(CountdownCommand::suggestDisplay))
                                     .executes(CountdownCommand::executeSetDisplay)))
                             .then(Commands.literal("players").then(CommandSupport.argument("players", EntityArgument.players())
-                                    .executes(CountdownCommand::executeSetPlayers)))
-                            .then(Commands.literal("last").then(CommandSupport.argument("last", StringArgumentType.word())
-                                    .suggests(CommandSupport.suggestion(CountdownCommand::suggestTimeOrAll))
+                                    .executes(CONTROLS::players)))
+                            .then(Commands.literal("last").then(TimerArguments.last()
                                     .executes(CountdownCommand::executeSetLast)))
                             .then(Commands.literal("label").then(CommandSupport.argument("label", StringArgumentType.greedyString())
                                     .executes(CountdownCommand::executeSetLabel)))
-                            .then(Commands.literal("milestones").then(CommandSupport.argument("mode", StringArgumentType.word())
-                                    .suggests(CommandSupport.suggestion(CountdownCommand::suggestOnOff))
+                            .then(Commands.literal("milestones").then(TimerArguments.mode()
                                     .executes(CountdownCommand::executeSetMilestones)))
-                            .then(Commands.literal("sound").then(CommandSupport.argument("mode", StringArgumentType.word())
-                                    .suggests(CommandSupport.suggestion(CountdownCommand::suggestOnOff))
-                                    .executes(CountdownCommand::executeSetSound))));
+                            .then(Commands.literal("sound").then(TimerArguments.mode()
+                                    .executes(CONTROLS::sound))));
             dispatcher.register(root);
         });
     }
@@ -106,42 +101,10 @@ public final class CountdownCommand {
                 .suggests(CommandSupport.suggestion(CountdownCommand::suggestDisplay))
                 .executes(ctx -> executeStart(ctx, StringArgumentType.getString(ctx, "display"), false))
                 .then(players);
-        RequiredArgumentBuilder<CommandSourceStack, ?> time = CommandSupport.argument("time", StringArgumentType.word())
-                .suggests(CommandSupport.suggestion(CountdownCommand::suggestTime))
+        RequiredArgumentBuilder<CommandSourceStack, ?> time = TimerArguments.time()
                 .executes(ctx -> executeStart(ctx, null, false))
                 .then(display);
         return Commands.literal("start").then(time);
-    }
-
-    private static RequiredArgumentBuilder<CommandSourceStack, ?> timeNode(Execute handler) {
-        return CommandSupport.argument("time", StringArgumentType.word())
-                .suggests(CommandSupport.suggestion(CountdownCommand::suggestTime))
-                .executes(ctx -> handler.run(ctx));
-    }
-
-    @FunctionalInterface
-    private interface Execute {
-        int run(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException;
-    }
-
-    // ==================== 补全 ====================
-
-    private static CompletableFuture<Suggestions> suggestTime(
-            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
-        suggestTimeCandidates(builder, false);
-        return builder.buildFuture();
-    }
-
-    private static void suggestTimeCandidates(SuggestionsBuilder builder, boolean allowAll) {
-        String remaining = builder.getRemainingLowerCase();
-        if (allowAll && "all".startsWith(remaining)) {
-            builder.suggest("all");
-        }
-        for (String suggestion : TIME_SUGGESTIONS) {
-            if (suggestion.startsWith(remaining)) {
-                builder.suggest(suggestion);
-            }
-        }
     }
 
     /** display 渠道组合增量补全：+ 后仅建议未用渠道 */
@@ -170,73 +133,13 @@ public final class CountdownCommand {
         return target.buildFuture();
     }
 
-    private static CompletableFuture<Suggestions> suggestTimeOrAll(
-            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
-        suggestTimeCandidates(builder, true);
-        return builder.buildFuture();
-    }
-
-    private static CompletableFuture<Suggestions> suggestOnOff(
-            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
-        String remaining = builder.getRemainingLowerCase();
-        if ("on".startsWith(remaining)) {
-            builder.suggest("on");
-        }
-        if ("off".startsWith(remaining)) {
-            builder.suggest("off");
-        }
-        return builder.buildFuture();
-    }
-
-    // ==================== 执行体 ====================
-
-    /** 执行前兜底，防止已解析的指令在规则关闭后继续执行。 */
-    private static boolean checkDisabled(CommandSourceStack source) {
-        if (!CarpetPrimaryuanSettings.isEnabled(CarpetPrimaryuanSettings.countdown)) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.disabled"));
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * 时间参数在执行体内解析（word 字符串，非法输入给专用提示）；
-     * allowAll 支持 all，以 -1 哨兵返回，调用方映射为"全程"。
-     *
-     * @return 秒数；输入非法时已发送失败提示并返回 null
-     */
-    private static Long parseTime(CommandSourceStack source, String raw, boolean allowAll) {
-        if (allowAll && raw.equalsIgnoreCase("all")) {
-            return -1L;
-        }
-        try {
-            return CountdownTime.parseSeconds(raw);
-        } catch (IllegalArgumentException e) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.bad_time", raw));
-            return null;
-        }
-    }
-
-    /** 从命令原始输入截取参数节点的文本（Brigadier 公开 API），用于判定独立 @a 的动态全服模式 */
-    private static String nodeText(CommandContext<CommandSourceStack> ctx, String name) {
-        String input = ctx.getInput();
-        for (ParsedCommandNode<CommandSourceStack> node : ctx.getNodes()) {
-            if (name.equals(node.getNode().getName())) {
-                StringRange range = node.getRange();
-                return input.substring(Math.min(range.getStart(), input.length()),
-                        Math.min(range.getEnd(), input.length()));
-            }
-        }
-        return null;
-    }
-
     private static int executeStart(CommandContext<CommandSourceStack> ctx, String displayRaw,
                                     boolean hasPlayers) {
         CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
+        if (CONTROLS.disabled(source)) {
             return 0;
         }
-        Long seconds = parseTime(source, StringArgumentType.getString(ctx, "time"), false);
+        Long seconds = TimerArguments.timeSeconds(ctx);
         if (seconds == null) {
             return 0;
         }
@@ -244,10 +147,7 @@ public final class CountdownCommand {
         if (channels == null) {
             return 0;
         }
-        CountdownTargets.Resolved resolved = CountdownTargets.resolve(
-                hasPlayers ? nodeText(ctx, "players") : null,
-                hasPlayers ? ctx.getArgument("players", EntitySelector.class) : null,
-                source);
+        CountdownTargets.Resolved resolved = hasPlayers ? TimerArguments.players(ctx) : CountdownTargets.Resolved.dynamic();
         if (!resolved.dynamicAll() && resolved.realCount() == 0) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_match"));
             return 0;
@@ -263,55 +163,9 @@ public final class CountdownCommand {
         return 1;
     }
 
-    private static int executePause(CommandContext<CommandSourceStack> ctx) {
-        CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
-            return 0;
-        }
-        CountdownManager manager = CountdownManager.get();
-        return switch (manager.pause(source.getServer())) {
-            case 0 -> {
-                source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.countdown.paused",
-                        CountdownTime.formatClock(manager.remainingCeilSeconds())), false);
-                yield 1;
-            }
-            case 1 -> {
-                source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.already_paused"));
-                yield 0;
-            }
-            default -> {
-                source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_active"));
-                yield 0;
-            }
-        };
-    }
-
-    private static int executeResume(CommandContext<CommandSourceStack> ctx) {
-        CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
-            return 0;
-        }
-        CountdownManager manager = CountdownManager.get();
-        return switch (manager.resume(source.getServer())) {
-            case 0 -> {
-                source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.countdown.resumed",
-                        CountdownTime.formatClock(manager.remainingCeilSeconds())), false);
-                yield 1;
-            }
-            case 1 -> {
-                source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.running_now"));
-                yield 0;
-            }
-            default -> {
-                source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_active"));
-                yield 0;
-            }
-        };
-    }
-
     private static int executeStop(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
+        if (CONTROLS.disabled(source)) {
             return 0;
         }
         if (!CountdownManager.get().stopImmediate()) {
@@ -324,7 +178,7 @@ public final class CountdownCommand {
 
     private static int executeStatus(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
+        if (CONTROLS.disabled(source)) {
             return 0;
         }
         CountdownManager manager = CountdownManager.get();
@@ -359,84 +213,6 @@ public final class CountdownCommand {
         return 1;
     }
 
-    private static int executeAdd(CommandContext<CommandSourceStack> ctx) {
-        CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
-            return 0;
-        }
-        Long seconds = parseTime(source, StringArgumentType.getString(ctx, "time"), false);
-        if (seconds == null) {
-            return 0;
-        }
-        CountdownManager manager = CountdownManager.get();
-        int result = manager.addTime(source.getServer(), seconds);
-        if (result == -3) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.timer.up_no_time"));
-            return 0;
-        }
-        if (result == -2) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.time_cap"));
-            return 0;
-        }
-        if (result != 0) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_active"));
-            return 0;
-        }
-        int remaining = manager.remainingCeilSeconds();
-        source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.countdown.time_added",
-                CountdownTime.formatClock(seconds), CountdownTime.formatClock(remaining)), false);
-        return 1;
-    }
-
-    private static int executeRemove(CommandContext<CommandSourceStack> ctx) {
-        CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
-            return 0;
-        }
-        Long seconds = parseTime(source, StringArgumentType.getString(ctx, "time"), false);
-        if (seconds == null) {
-            return 0;
-        }
-        CountdownManager manager = CountdownManager.get();
-        int removed = manager.removeTime(source.getServer(), seconds);
-        if (removed == -3) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.timer.up_no_time"));
-            return 0;
-        }
-        if (removed != 0) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_active"));
-            return 0;
-        }
-        int remaining = manager.remainingCeilSeconds();
-        source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.countdown.time_removed",
-                CountdownTime.formatClock(seconds), CountdownTime.formatClock(remaining)), false);
-        return 1;
-    }
-
-    private static int executeSetTime(CommandContext<CommandSourceStack> ctx) {
-        CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
-            return 0;
-        }
-        Long seconds = parseTime(source, StringArgumentType.getString(ctx, "time"), false);
-        if (seconds == null) {
-            return 0;
-        }
-        CountdownManager manager = CountdownManager.get();
-        int result = manager.setTime(source.getServer(), seconds);
-        if (result == -3) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.timer.up_no_time"));
-            return 0;
-        }
-        if (result != 0) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_active"));
-            return 0;
-        }
-        source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.countdown.time_set",
-                CountdownTime.formatClock(seconds)), false);
-        return 1;
-    }
-
     private static EnumSet<CountdownChannel> parseChannels(CommandSourceStack source, String raw, String fallback) {
         String input = raw == null ? fallback : raw;
         try {
@@ -449,7 +225,7 @@ public final class CountdownCommand {
 
     private static int executeSetDisplay(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
+        if (CONTROLS.disabled(source)) {
             return 0;
         }
         EnumSet<CountdownChannel> channels = parseChannels(source, StringArgumentType.getString(ctx, "display"), null);
@@ -466,41 +242,17 @@ public final class CountdownCommand {
         return 1;
     }
 
-    private static int executeSetPlayers(CommandContext<CommandSourceStack> ctx) {
-        CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
-            return 0;
-        }
-        CountdownTargets.Resolved resolved = CountdownTargets.resolve(
-                nodeText(ctx, "players"),
-                ctx.getArgument("players", EntitySelector.class),
-                source);
-        if (!resolved.dynamicAll() && resolved.realCount() == 0) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_match"));
-            return 0;
-        }
-        CountdownManager manager = CountdownManager.get();
-        if (manager.setTargets(source.getServer(), resolved.dynamicAll(), resolved.targets()) != 0) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_active"));
-            return 0;
-        }
-        String targetsText = resolved.dynamicAll()
-                ? ServerI18n.tr("carpetprimaryuan.command.countdown.targets_all").getString()
-                : ServerI18n.tr("carpetprimaryuan.command.countdown.targets_players", resolved.realCount()).getString();
-        source.sendSuccess(() -> ServerI18n.tr("carpetprimaryuan.command.countdown.players_set", targetsText), false);
-        return 1;
-    }
-
     private static int executeSetLast(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
+        if (CONTROLS.disabled(source)) {
             return 0;
         }
-        Long value = parseTime(source, StringArgumentType.getString(ctx, "last"), true);
-        if (value == null) {
+        String raw = StringArgumentType.getString(ctx, "last");
+        boolean all = raw.equalsIgnoreCase("all");
+        Long seconds = all ? null : TimerArguments.parseSeconds(source, raw);
+        if (!all && seconds == null) {
             return 0;
         }
-        Long seconds = value == -1L ? null : value;
         CountdownManager manager = CountdownManager.get();
         if (manager.setLastWindow(source.getServer(), seconds) != 0) {
             source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_active"));
@@ -515,7 +267,7 @@ public final class CountdownCommand {
 
     private static int executeSetLabel(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
+        if (CONTROLS.disabled(source)) {
             return 0;
         }
         String label = StringArgumentType.getString(ctx, "label").trim();
@@ -532,23 +284,12 @@ public final class CountdownCommand {
         return 1;
     }
 
-    private static Boolean parseOnOff(CommandSourceStack source, String raw) {
-        if (raw.equalsIgnoreCase("on")) {
-            return true;
-        }
-        if (raw.equalsIgnoreCase("off")) {
-            return false;
-        }
-        source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.bad_mode", raw));
-        return null;
-    }
-
     private static int executeSetMilestones(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
+        if (CONTROLS.disabled(source)) {
             return 0;
         }
-        Boolean on = parseOnOff(source, StringArgumentType.getString(ctx, "mode"));
+        Boolean on = TimerArguments.onOff(ctx);
         if (on == null) {
             return 0;
         }
@@ -560,26 +301,6 @@ public final class CountdownCommand {
         source.sendSuccess(() -> ServerI18n.tr(on
                 ? "carpetprimaryuan.command.countdown.milestones_on"
                 : "carpetprimaryuan.command.countdown.milestones_off"), false);
-        return 1;
-    }
-
-    private static int executeSetSound(CommandContext<CommandSourceStack> ctx) {
-        CommandSourceStack source = ctx.getSource();
-        if (checkDisabled(source)) {
-            return 0;
-        }
-        Boolean on = parseOnOff(source, StringArgumentType.getString(ctx, "mode"));
-        if (on == null) {
-            return 0;
-        }
-        CountdownManager manager = CountdownManager.get();
-        if (manager.setSound(on) != 0) {
-            source.sendFailure(ServerI18n.tr("carpetprimaryuan.command.countdown.no_active"));
-            return 0;
-        }
-        source.sendSuccess(() -> ServerI18n.tr(on
-                ? "carpetprimaryuan.command.countdown.sound_on"
-                : "carpetprimaryuan.command.countdown.sound_off"), false);
         return 1;
     }
 }

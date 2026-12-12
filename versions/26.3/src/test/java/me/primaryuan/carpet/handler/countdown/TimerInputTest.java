@@ -95,6 +95,16 @@ class TimerInputTest {
     }
 
     @Test
+    void completionReplacesOnlyTheCurrentOption() {
+        assertEquals(0, TimerInput.completionStart("fan"));
+        assertEquals(6, TimerInput.completionStart("fancy ba"));
+        assertEquals(6, TimerInput.completionStart("fancy @a[name=\"a b"));
+        assertEquals(3, TimerInput.completionStart("@a "));
+        assertTrue(TimerInput.suggestNext("@a ").contains("silent"));
+        assertEquals(-1, TimerInput.completionStart("-- @a"));
+    }
+
+    @Test
     void suggestionsExcludeChosenCategories() {
         assertTrue(TimerInput.suggestNext("").contains("fancy"));
         assertTrue(TimerInput.suggestNext("").contains("both"));
