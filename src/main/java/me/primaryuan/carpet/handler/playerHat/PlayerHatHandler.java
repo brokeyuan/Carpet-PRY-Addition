@@ -87,6 +87,7 @@ public final class PlayerHatHandler {
         return hand == InteractionHand.MAIN_HAND && canEquipHat(player)
                 && player.isAlive() && !player.isSpectator() && !player.isUsingItem()
                 && player.getOffhandItem().isEmpty() && player.canUseSlot(EquipmentSlot.HEAD)
+                && !player.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
                 && HatUsePolicy.allows(player.getMainHandItem());
     }
 

@@ -64,23 +64,31 @@ class PlayerHatHandlerTest {
         assertEquals(1, PlayerHatHandler.useDirection(p).y, .00001);
     }
 
+    @Test void emptyHeadSkipsShortcutInSurvivalAndCreative() throws Exception {
+        var p = player();
+        p.head = ItemStack.EMPTY;
+        for (boolean creative : new boolean[]{false, true}) {
+            p.creative = creative;
+            var before = PlayerHatHandler.beforeUse(p, InteractionHand.MAIN_HAND);
+            assertNull(before);
+            assertFalse(PlayerHatHandler.tryEquip(p, InteractionHand.MAIN_HAND, before));
+            assertTrue(p.head.isEmpty());
+            assertEquals(Items.STONE, p.main.getItem());
+            assertEquals(64, p.main.getCount());
+        }
+    }
+
     @Test void ordinaryHeadItemsSwapThroughTheAirShortcut() throws Exception {
-        // 空头、普通方块、玩家头颅、雕刻南瓜：允许右键换帽
-        for (ItemStack head : new ItemStack[]{ItemStack.EMPTY,
-                new ItemStack(Items.DIRT, 32), new ItemStack(Items.PLAYER_HEAD),
-                new ItemStack(Items.CARVED_PUMPKIN)}) {
+        for (ItemStack head : new ItemStack[]{new ItemStack(Items.DIRT, 32),
+                new ItemStack(Items.PLAYER_HEAD), new ItemStack(Items.CARVED_PUMPKIN)}) {
             var p = player();
             p.head = head.copy();
             var before = PlayerHatHandler.beforeUse(p, InteractionHand.MAIN_HAND);
-            assertNotNull(before, head + "");
-            assertTrue(PlayerHatHandler.tryEquip(p, InteractionHand.MAIN_HAND, before), head + "");
-            assertEquals(Items.STONE, p.head.getItem(), head + "");
-            if (head.isEmpty()) {
-                assertTrue(p.main.isEmpty(), head + "");
-            } else {
-                assertEquals(head.getItem(), p.main.getItem(), head + "");
-                assertEquals(head.getCount(), p.main.getCount(), head + "");
-            }
+            assertNotNull(before, head.toString());
+            assertTrue(PlayerHatHandler.tryEquip(p, InteractionHand.MAIN_HAND, before), head.toString());
+            assertEquals(Items.STONE, p.head.getItem());
+            assertEquals(64, p.head.getCount());
+            assertTrue(ItemStack.matches(head, p.main), head.toString());
         }
     }
 

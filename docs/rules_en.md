@@ -480,22 +480,22 @@ Online player names are highlighted in player chat and the notification title. O
 
 ### playerHat - Player Hat
 
-Right-click air with the main hand to swap whole hat stacks; tools, usable items and a nonempty offhand disable this shortcut. The shortcut is blocked while the head holds a helmet, turtle shell or totem of undying; /hat still swaps. Includes head-slot totem protection.
+Equip your first hat with /hat or in your inventory, then right-click air with an empty offhand to swap whole stacks. The shortcut skips tools and usable items and protects equipped helmets, turtle shells and totems of undying.
 
 | Property | Value |
 |----------|-------|
 | **Rule Name** | `playerHat` |
-| **Description** | Right-click air with the main hand to swap whole hat stacks; tools, usable items and a nonempty offhand disable this shortcut. The shortcut is blocked while the head holds a helmet, turtle shell or totem of undying; /hat still swaps. Includes head-slot totem protection |
+| **Description** | Equip your first hat with /hat or in your inventory, then right-click air with an empty offhand to swap whole stacks. The shortcut skips tools and usable items and protects equipped helmets, turtle shells and totems of undying |
 | **Type** | `String` |
 | **Default Value** | `false` |
 | **Suggested Options** | `true`, `false`, `ops`, `0`, `1`, `2`, `3`, `4` |
 | **Categories** | `PRIMARYUAN`, `SURVIVAL`, `COMMAND` |
 
-Right-click air with an ordinary main-hand item to exchange the complete hand and head stacks. No hold duration is required. The offhand must be empty; Binding Curse prevents survival swaps, and identical items with identical components do not swap repeatedly. Dragging items into the inventory head slot retains its vanilla capacity of one.
+The shortcut requires an occupied head slot. Use `/hat` or drag an item into the slot to equip your first hat. Right-click air once with an ordinary item in your main hand to swap the two stacks. The offhand must be empty; Binding Curse prevents survival swaps, and identical items with identical components do not swap repeatedly. Dragging items into the inventory head slot retains its vanilla capacity of one.
 
 While the head holds a regular helmet (leather, chain, copper, iron, gold, diamond, netherite), a turtle shell or a totem of undying, the right-click shortcut does not trigger, preventing accidental removal of protective gear or a saving totem; these items can still be swapped with `/hat`. Armor recognition follows the vanilla `#minecraft:head_armor` tag, which automatically covers each version's armor set.
 
-The shortcut excludes tools, weapons, food, drinks, blocking, charging and native right-click equipment, preserving their use behavior. Mod items with custom air, block or entity interactions are conservatively excluded; standard block placement still permits wearing ordinary blocks when aiming at air. `/hat` remains available for manual use with these items.
+The shortcut excludes tools, weapons, food, drinks, blocking, charging and native right-click equipment, preserving their use behavior. Mod items with custom air, block or entity interactions are conservatively excluded; ordinary blocks can still replace an existing hat. `/hat` remains available for manual use with these items.
 
 Datapacks can exclude item IDs through `data/carpet-pry-addition/tags/item/hat_use_blacklist.json`; changes apply on reload. The default tag is empty, for example `{"values":["minecraft:diamond"]}`. External scripts returning `PASS` without observable state changes or use components cannot be detected universally and should use this tag. Exclusions apply to the entire item type, not individual custom stacks.
 
